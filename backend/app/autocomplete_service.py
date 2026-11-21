@@ -16,9 +16,13 @@ class AutocompleteService:
     def loaded(self) -> bool:
         return self._trie is not None
 
-    def suggest(self, prefix: str, limit: int = 5) -> list[Suggestion]:
-        if not self.trie_path.exists():
-            return []
-        if self._trie is None:
+    def preload(self) -> None:
+        """Load the trie during application setup, never on an API request."""
+        if self._trie is None and self.trie_path.exists():
             self._trie = AutocompleteTrie.load(self.trie_path)
+
+    def suggest(self, prefix: str, limit: int = 5) -> list[Suggestion]:
+        self.preload()
+        if self._trie is None:
+            return []
         return self._trie.suggest(prefix, limit)

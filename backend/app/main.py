@@ -26,6 +26,7 @@ def create_app(catalogue_path: Path = DEFAULT_CATALOGUE, trie_path: Path = DEFAU
     )
     service = CatalogueSearchService(catalogue_path)
     autocomplete_service = AutocompleteService(trie_path)
+    autocomplete_service.preload()
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
