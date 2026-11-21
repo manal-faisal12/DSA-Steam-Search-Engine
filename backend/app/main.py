@@ -7,13 +7,15 @@ from pathlib import Path
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from .schemas import GameResult, HealthResponse, SearchResponse
+from .autocomplete_service import AutocompleteService
+from .schemas import AutocompleteResponse, AutocompleteSuggestion, GameResult, HealthResponse, SearchResponse
 from .search_service import CatalogueSearchService
 
 DEFAULT_CATALOGUE = Path("index/catalogue/games.jsonl")
+DEFAULT_AUTOCOMPLETE_TRIE = Path("index/autocomplete/trie.json")
 
 
-def create_app(catalogue_path: Path = DEFAULT_CATALOGUE) -> FastAPI:
+def create_app(catalogue_path: Path = DEFAULT_CATALOGUE, trie_path: Path = DEFAULT_AUTOCOMPLETE_TRIE) -> FastAPI:
     app = FastAPI(title="Steam Games Search API", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
@@ -23,6 +25,7 @@ def create_app(catalogue_path: Path = DEFAULT_CATALOGUE) -> FastAPI:
         allow_headers=["*"],
     )
     service = CatalogueSearchService(catalogue_path)
+    autocomplete_service = AutocompleteService(trie_path)
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -43,6 +46,14 @@ def create_app(catalogue_path: Path = DEFAULT_CATALOGUE) -> FastAPI:
             for document in documents
         ]
         return SearchResponse(query=query, results=results, total=len(results), engine="temporary_catalogue_match")
+
+    @app.get("/autocomplete", response_model=AutocompleteResponse)
+    def autocomplete(prefix: str = Query(min_length=1, max_length=120), limit: int = Query(default=5, ge=3, le=5)) -> AutocompleteResponse:
+        suggestions = autocomplete_service.suggest(prefix, limit)
+        return AutocompleteResponse(
+            prefix=prefix,
+            suggestions=[AutocompleteSuggestion(value=item.value, kind=item.kind) for item in suggestions],
+        )
 
     return app
 

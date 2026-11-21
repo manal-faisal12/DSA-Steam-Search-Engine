@@ -21,6 +21,16 @@ class SearchResponse(BaseModel):
     engine: str
 
 
+class AutocompleteSuggestion(BaseModel):
+    value: str
+    kind: str
+
+
+class AutocompleteResponse(BaseModel):
+    prefix: str
+    suggestions: list[AutocompleteSuggestion]
+
+
 class HealthResponse(BaseModel):
     status: str
     catalogue_loaded: bool
