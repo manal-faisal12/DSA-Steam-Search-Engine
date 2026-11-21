@@ -8,3 +8,12 @@ export async function searchGames(query) {
   }
   return response.json();
 }
+
+export async function getSuggestions(prefix, signal) {
+  const params = new URLSearchParams({ prefix, limit: "5" });
+  const response = await fetch(`${API_BASE_URL}/autocomplete?${params}`, { signal });
+  if (!response.ok) {
+    throw new Error("Suggestions are unavailable.");
+  }
+  return response.json();
+}
