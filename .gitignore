@@ -16,3 +16,6 @@ data/index/
 
 # Temporary dynamic indexing test data
 data/test/dynamic/
+
+data/benchmark_test_index/
+data/dynamic_benchmark_test_index/
