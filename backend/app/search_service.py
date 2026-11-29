@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
+from backend.search.bm25 import idf
 from backend.search.trie import AutocompleteTrie, build_trie
 from backend.tokenizer.tokenizer import tokenize
 
@@ -109,6 +110,8 @@ class SearchPage:
     terms: list[str] = field(default_factory=list)
     # milliseconds spent in each phase: tokenize, rank, fetch (reading the shown documents)
     timings: dict[str, float] = field(default_factory=dict)
+    # filled only when the caller asks to explain the search
+    explain: dict[str, Any] | None = None
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -122,6 +125,40 @@ def _to_float(value: Any) -> float:
         return max(float(value), 0.0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _term_location(barrels, term: str) -> tuple[int, int] | None:
+    """Return (term_id, barrel_number) for a word, or None if it is not indexed."""
+    term_id = barrels.lexicon.get(term)
+    if term_id is None:
+        return None
+    term_id = int(term_id)
+    return term_id, (term_id - 1) // barrels.stats["terms_per_barrel"]
+
+
+def _is_cached(barrels, term: str) -> bool:
+    """True if the postings of this word are already in the barrel cache."""
+    location = _term_location(barrels, term)
+    return location is not None and (location[1], location[0]) in barrels.cache
+
+
+def describe_term(index: GameSearchIndex, term: str, from_cache: bool) -> dict[str, Any]:
+    """Describe how one query word is found in the index (shown by the explain panel)."""
+    barrels = index.barrels
+    location = _term_location(barrels, term)
+    if location is None:
+        return {"term": term, "in_index": False, "term_id": None, "barrel": None,
+                "byte_offset": None, "doc_freq": 0, "idf": 0.0, "from_cache": False}
+    term_id, barrel = location
+    postings = barrels.get_postings(term)  # a cache hit by now, so no second disk read
+    offset = barrels.offset_cache.get(barrel, {}).get(str(term_id))
+    doc_freq = len(postings)
+    return {
+        "term": term, "in_index": True, "term_id": term_id, "barrel": barrel,
+        "byte_offset": offset, "doc_freq": doc_freq,
+        "idf": round(idf(index.stats["num_docs"], doc_freq), 4) if doc_freq else 0.0,
+        "from_cache": from_cache,
+    }
 
 
 class IndexSearchService:
