@@ -5,6 +5,50 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, field_validator
 
 
+class TermScore(BaseModel):
+    term: str
+    tf: int
+    idf: float
+    score: float
+
+
+class ScoreBreakdown(BaseModel):
+    """Why a result got its score: BM25 per query word plus any ranking bonuses."""
+
+    terms: list[TermScore]
+    bm25: float
+    doc_length: int
+    avg_doc_len: float
+    bonuses: list[dict[str, float | str]] = Field(default_factory=list)
+
+
+class TermLookup(BaseModel):
+    term: str
+    in_index: bool
+    term_id: int | None
+    barrel: int | None
+    byte_offset: int | None
+    doc_freq: int
+    idf: float
+    from_cache: bool
+
+
+class ExplainInfo(BaseModel):
+    """What the engine did for one search (shown in the "under the hood" panel)."""
+
+    terms: list[TermLookup]
+    postings_scanned: int
+    barrels_read: list[int]
+    cache_hits: int
+    matches: int
+    filters_applied: bool
+    index_docs: int
+    explain_ms: float = 0.0
+    tokenize_ms: float = 0.0
+    rank_ms: float = 0.0
+    fetch_ms: float = 0.0
+
+
 class GameResult(BaseModel):
     id: str
     title: str
@@ -13,6 +57,7 @@ class GameResult(BaseModel):
     price: float
     genres: list[str]
     score: float = 0.0
+    breakdown: ScoreBreakdown | None = None
 
     @field_validator("price", mode="before")
     @classmethod
@@ -28,6 +73,7 @@ class SearchResponse(BaseModel):
     limit: int = Field(ge=1)
     took_ms: float = Field(ge=0)
     engine: str
+    explain: ExplainInfo | None = None
 
 
 class HealthResponse(BaseModel):
