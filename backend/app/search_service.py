@@ -161,6 +161,39 @@ def describe_term(index: GameSearchIndex, term: str, from_cache: bool) -> dict[s
     }
 
 
+def score_breakdown(index: GameSearchIndex, terms: list[str], doc_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Explain the BM25 score of the given documents, word by word.
+
+    Only the few documents on the current page are explained, so the cost is one
+    pass over each query word's postings.  The numbers come from the ranker's own
+    scoring function, so they add up to the score shown for each result.
+    """
+    wanted = set(doc_ids)
+    ranker = index.ranker
+    per_doc: dict[int, list[dict[str, Any]]] = {doc_id: [] for doc_id in doc_ids}
+    for term in dict.fromkeys(terms):
+        postings = index.barrels.get_postings(term)
+        if not postings:
+            continue
+        weight = idf(ranker.N, len(postings))
+        for doc_id, tf in postings:
+            if doc_id in wanted:
+                per_doc[doc_id].append({
+                    "term": term, "tf": tf, "idf": round(weight, 4),
+                    "score": round(ranker.term_score(tf, doc_id, weight), 4),
+                })
+    breakdown = {}
+    for doc_id, parts in per_doc.items():
+        breakdown[doc_id] = {
+            "terms": parts,
+            "bm25": round(sum(part["score"] for part in parts), 4),
+            "doc_length": index.doc_lengths[doc_id],
+            "avg_doc_len": round(ranker.avgdl, 2),
+            "bonuses": [],  # filled in when title/tag/popularity/recency ranking is connected
+        }
+    return breakdown
+
+
 class IndexSearchService:
     """Lazy wrapper around :class:`GameSearchIndex`, the trie and filter metadata."""
 

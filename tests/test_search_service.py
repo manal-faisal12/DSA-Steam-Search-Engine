@@ -38,3 +38,18 @@ def test_describe_term_handles_unknown_words(service):
     from backend.app.search_service import describe_term
     info = describe_term(service.index, "nonexistentword", from_cache=False)
     assert info["in_index"] is False and info["doc_freq"] == 0 and info["barrel"] is None
+
+
+def test_score_breakdown_adds_up_to_the_ranker_score(service):
+    from backend.app.search_service import score_breakdown
+    index = service.index
+    terms = ["space", "farm"]
+    ranked = index.ranker.search(terms, top_k=None, require_all=False)
+    breakdown = score_breakdown(index, terms, [doc_id for doc_id, _ in ranked])
+    assert ranked
+    for doc_id, score in ranked:
+        detail = breakdown[doc_id]
+        assert detail["bm25"] == pytest.approx(score, abs=1e-3)
+        assert {part["term"] for part in detail["terms"]} <= set(terms)
+        assert all(part["tf"] >= 1 and part["score"] > 0 for part in detail["terms"])
+        assert detail["doc_length"] == index.doc_lengths[doc_id]
