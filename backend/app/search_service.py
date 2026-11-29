@@ -7,6 +7,7 @@ filters and slices out one page of results.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
@@ -14,7 +15,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
@@ -40,26 +41,64 @@ class SearchFilters:
             self.genre, self.min_price, self.max_price, self.year_from, self.year_to,
         ))
 
-    def matches(self, game: dict[str, Any]) -> bool:
-        if self.genre is not None:
-            wanted = self.genre.casefold()
-            labels = [str(label).casefold() for label in _as_list(game.get("genres"))]
-            if wanted not in labels:
-                return False
-        price = _to_float(game.get("price"))
-        if self.min_price is not None and price < self.min_price:
+    def matches(self, meta: "DocMeta") -> bool:
+        if self.genre is not None and self.genre.casefold() not in meta.genres:
             return False
-        if self.max_price is not None and price > self.max_price:
+        if self.min_price is not None and meta.price < self.min_price:
+            return False
+        if self.max_price is not None and meta.price > self.max_price:
             return False
         if self.year_from is not None or self.year_to is not None:
-            year = game.get("release_year")
-            if not isinstance(year, int):
+            if meta.year is None:
                 return False
-            if self.year_from is not None and year < self.year_from:
+            if self.year_from is not None and meta.year < self.year_from:
                 return False
-            if self.year_to is not None and year > self.year_to:
+            if self.year_to is not None and meta.year > self.year_to:
                 return False
         return True
+
+
+class DocMeta(NamedTuple):
+    """The few fields filters need, kept in RAM so filtering never reads the disk."""
+
+    year: int | None
+    price: float
+    genres: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Snapshot:
+    """Everything a search needs, published together so a swap is one assignment."""
+
+    index: GameSearchIndex
+    trie: AutocompleteTrie
+    meta: list[DocMeta | None]
+
+
+def _load_snapshot(index_dir: Path) -> _Snapshot:
+    index = GameSearchIndex(index_dir)
+    meta: list[DocMeta | None] = [None] * len(index.doc_offsets)
+    slim: list[dict[str, Any]] = []
+    with open(Path(index_dir) / "documents.jsonl", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            game = record["game"]
+            doc_id = int(record["doc_id"])
+            year = game.get("release_year")
+            genres = [str(label) for label in _as_list(game.get("genres"))]
+            if 0 <= doc_id < len(meta):
+                meta[doc_id] = DocMeta(
+                    year if isinstance(year, int) else None,
+                    _to_float(game.get("price")),
+                    frozenset(label.casefold() for label in genres),
+                )
+            slim.append({
+                "title": game.get("title"), "tags": game.get("tags"), "genres": genres,
+                "positive": game.get("positive", 0), "negative": game.get("negative", 0),
+            })
+    return _Snapshot(index=index, trie=build_trie(slim), meta=meta)
 
 
 @dataclass
@@ -84,60 +123,57 @@ def _to_float(value: Any) -> float:
 
 
 class IndexSearchService:
-    """Lazy wrapper around :class:`GameSearchIndex`."""
+    """Lazy wrapper around :class:`GameSearchIndex`, the trie and filter metadata."""
 
     def __init__(self, index_dir: Path) -> None:
         self.index_dir = Path(index_dir)
-        self._index: GameSearchIndex | None = None
-        self._trie: AutocompleteTrie | None = None
+        self._snapshot: _Snapshot | None = None
         self._lock = threading.Lock()
         # One writer thread: new games are added one at a time while searches
-        # keep reading the current index.
+        # keep reading the current snapshot.
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="indexer")
         self._jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     @property
     def loaded(self) -> bool:
-        return self._index is not None
+        return self._snapshot is not None
 
     @property
-    def index(self) -> GameSearchIndex:
-        if self._index is None:
+    def snapshot(self) -> _Snapshot:
+        if self._snapshot is None:
             with self._lock:
-                if self._index is None:
+                if self._snapshot is None:
                     if not (self.index_dir / "stats.json").exists():
                         raise IndexUnavailableError(
                             f"No search index found in {self.index_dir}. "
                             "Run: python -m backend.indexer.index_builder"
                         )
-                    self._index = GameSearchIndex(self.index_dir)
-                    self._trie = build_trie(doc["game"] for doc in self._index.documents)
-        return self._index
+                    self._snapshot = _load_snapshot(self.index_dir)
+        return self._snapshot
+
+    @property
+    def index(self) -> GameSearchIndex:
+        return self.snapshot.index
 
     @property
     def trie(self) -> AutocompleteTrie:
-        self.index  # makes sure the index (and with it the trie) is loaded
-        assert self._trie is not None
-        return self._trie
+        return self.snapshot.trie
 
     def reload(self) -> None:
-        """Load a fresh index and trie, then swap them in.
+        """Build a fresh snapshot, then swap it in with one assignment.
 
-        The new objects are built first and published with one assignment, so a
-        search running at that moment finishes on the old, complete index.
+        A search running at that moment finishes on the old, complete snapshot.
         """
-        if self._index is None:
+        if self._snapshot is None:
             return
-        fresh = GameSearchIndex(self.index_dir)
-        fresh_trie = build_trie(doc["game"] for doc in fresh.documents)
+        fresh = _load_snapshot(self.index_dir)
         with self._lock:
-            self._index = fresh
-            self._trie = fresh_trie
+            self._snapshot = fresh
 
     # ---- adding new content -------------------------------------------
     def submit_games(self, games: list[dict[str, Any]]) -> str:
         """Queue games for indexing and return a job id to poll."""
-        self.index  # raises IndexUnavailableError if no index exists
+        self.snapshot  # raises IndexUnavailableError if no index exists
         job_id = uuid.uuid4().hex[:12]
         self._jobs[job_id] = {
             "job_id": job_id, "status": "queued", "total": len(games),
@@ -169,6 +205,7 @@ class IndexSearchService:
                     job["error"] = job["error"] or f"index reload failed: {error}"
         job["status"] = "error" if job["error"] else "done"
 
+    # ---- querying ------------------------------------------------------
     def suggest(self, prefix: str, limit: int = 5) -> list[dict[str, str]]:
         return self.trie.suggest(prefix, limit)
 
@@ -180,25 +217,26 @@ class IndexSearchService:
         filters: SearchFilters | None = None,
     ) -> SearchPage:
         started = time.perf_counter()
-        index = self.index
+        snapshot = self.snapshot  # one reference: index, trie and metadata stay consistent
+        index = snapshot.index
         terms = tokenize(query, remove_stopwords=True)
         if not terms:
             return SearchPage(total=0, results=[], terms=[])
 
-        documents = index.documents
         candidate_filter = None
         if filters is not None and filters.active:
+            meta = snapshot.meta
+
             def candidate_filter(doc_id: int) -> bool:
-                return 0 <= doc_id < len(documents) and filters.matches(documents[doc_id]["game"])
+                return 0 <= doc_id < len(meta) and meta[doc_id] is not None and filters.matches(meta[doc_id])
 
         ranked = index.ranker.search(
             terms, top_k=None, require_all=True, candidate_filter=candidate_filter,
         )
-        page = ranked[offset:offset + limit]
         results = [
-            _to_result(documents[doc_id]["game"], score)
-            for doc_id, score in page
-            if 0 <= doc_id < len(documents)
+            _to_result(index.get_document(doc_id)["game"], score)
+            for doc_id, score in ranked[offset:offset + limit]
+            if 0 <= doc_id < len(index.doc_offsets)
         ]
         took = (time.perf_counter() - started) * 1000
         return SearchPage(total=len(ranked), results=results, took_ms=took, terms=terms)
