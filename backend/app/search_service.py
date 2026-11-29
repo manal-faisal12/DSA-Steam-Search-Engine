@@ -107,6 +107,8 @@ class SearchPage:
     results: list[dict[str, Any]]
     took_ms: float = 0.0
     terms: list[str] = field(default_factory=list)
+    # milliseconds spent in each phase: tokenize, rank, fetch (reading the shown documents)
+    timings: dict[str, float] = field(default_factory=dict)
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -220,6 +222,7 @@ class IndexSearchService:
         snapshot = self.snapshot  # one reference: index, trie and metadata stay consistent
         index = snapshot.index
         terms = tokenize(query, remove_stopwords=True)
+        tokenized = time.perf_counter()
         if not terms:
             return SearchPage(total=0, results=[], terms=[])
 
@@ -233,13 +236,22 @@ class IndexSearchService:
         ranked = index.ranker.search(
             terms, top_k=None, require_all=True, candidate_filter=candidate_filter,
         )
+        ranked_at = time.perf_counter()
         results = [
             _to_result(index.get_document(doc_id)["game"], score)
             for doc_id, score in ranked[offset:offset + limit]
             if 0 <= doc_id < len(index.doc_offsets)
         ]
-        took = (time.perf_counter() - started) * 1000
-        return SearchPage(total=len(ranked), results=results, took_ms=took, terms=terms)
+        finished = time.perf_counter()
+        timings = {
+            "tokenize_ms": (tokenized - started) * 1000,
+            "rank_ms": (ranked_at - tokenized) * 1000,
+            "fetch_ms": (finished - ranked_at) * 1000,
+        }
+        return SearchPage(
+            total=len(ranked), results=results, took_ms=(finished - started) * 1000,
+            terms=terms, timings=timings,
+        )
 
 
 def _to_result(game: dict[str, Any], score: float) -> dict[str, Any]:
