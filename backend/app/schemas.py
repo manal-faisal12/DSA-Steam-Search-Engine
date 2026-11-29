@@ -14,6 +14,11 @@ class GameResult(BaseModel):
     genres: list[str]
     score: float = 0.0
 
+    @field_validator("price", mode="before")
+    @classmethod
+    def default_missing_price(cls, value):
+        return 0.0 if value is None else value
+
 
 class SearchResponse(BaseModel):
     query: str

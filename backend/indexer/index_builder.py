@@ -1,4 +1,3 @@
-
 """
 Steam Game Search Engine - Index Builder
 
@@ -8,9 +7,9 @@ Creates:
 3. Inverted index: term -> documents and frequencies
 4. Barrels: JSONL files containing term postings
 5. Offset tables: term ID -> byte position in barrel
-6. Document storage and statistics
+6. Document storage, document byte offsets and statistics
 """
-
+import os
 import argparse
 import json
 from collections import defaultdict
@@ -66,16 +65,21 @@ def write_barrel(barrel_dir, barrel_number, term_postings):
 
     Each line contains one term ID and its postings.
     Offsets are measured in bytes, not characters.
+    Files are written to .tmp first and then swapped in atomically.
     """
+
     barrel_dir = Path(barrel_dir)
     barrel_dir.mkdir(parents=True, exist_ok=True)
 
     barrel_path = barrel_dir / f"barrel_{barrel_number}.jsonl"
     offset_path = barrel_dir / f"offsets_{barrel_number}.json"
 
+    barrel_tmp = barrel_path.with_name(barrel_path.name + ".tmp")
+    offset_tmp = offset_path.with_name(offset_path.name + ".tmp")
+
     offsets = {}
 
-    with open(barrel_path, "wb") as file:
+    with open(barrel_tmp, "wb") as file:
         for term_id in sorted(term_postings, key=int):
             offsets[str(term_id)] = file.tell()
 
@@ -94,8 +98,11 @@ def write_barrel(barrel_dir, barrel_number, term_postings):
 
             file.write(line)
 
-    with open(offset_path, "w", encoding="utf-8") as file:
+    with open(offset_tmp, "w", encoding="utf-8") as file:
         json.dump(offsets, file, indent=4)
+
+    os.replace(barrel_tmp, barrel_path)
+    os.replace(offset_tmp, offset_path)
 
 
 def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
@@ -113,79 +120,81 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
     barrel_dir.mkdir(parents=True, exist_ok=True)
 
     # Remove old barrel and offset files.
-    for pattern in [
-        "barrel_*.json",
-        "barrel_*.jsonl",
-        "offsets_*.json",
-    ]:
+    for pattern in ["barrel_*.json", "barrel_*.jsonl", "offsets_*.json"]:
         for old_file in barrel_dir.glob(pattern):
             old_file.unlink()
 
     lexicon = {}
     inverted = defaultdict(list)
-    forward_records = []
-    documents = []
     document_lengths = []
+    doc_offsets = []  # byte position of each document line in documents.jsonl
 
     next_term_id = 1
 
     print(f"Reading dataset: {data_path}")
 
-    for doc_id, game in enumerate(read_jsonl(data_path)):
-        searchable_text = get_searchable_text(game)
-        words = tokenize(searchable_text, remove_stopwords=True)
+    # Documents and the forward index are streamed to disk one record at a
+    # time, so memory only holds the lexicon and the inverted index.
+    # documents.jsonl is opened in BINARY mode so tell() gives real byte
+    # offsets and "\n" is never converted to "\r\n" on Windows.
+    with open(index_dir / "documents.jsonl", "wb") as docs_file, \
+         open(index_dir / "forward_index.jsonl", "w", encoding="utf-8") as forward_file:
 
-        term_data = defaultdict(list)
+        for doc_id, game in enumerate(read_jsonl(data_path)):
+            searchable_text = get_searchable_text(game)
+            words = tokenize(searchable_text, remove_stopwords=True)
 
-        for position, word in enumerate(words):
-            if word not in lexicon:
-                lexicon[word] = next_term_id
-                next_term_id += 1
+            term_data = defaultdict(list)
 
-            term_data[word].append(position)
+            for position, word in enumerate(words):
+                if word not in lexicon:
+                    lexicon[word] = next_term_id
+                    next_term_id += 1
 
-        forward_terms = []
+                term_data[word].append(position)
 
-        for word, positions in term_data.items():
-            term_id = lexicon[word]
-            frequency = len(positions)
+            forward_terms = []
 
-            forward_terms.append({
-                "term_id": term_id,
-                "frequency": frequency,
-                "positions": positions,
-            })
+            for word, positions in term_data.items():
+                term_id = lexicon[word]
+                frequency = len(positions)
 
-            inverted[word].append([doc_id, frequency])
+                forward_terms.append({
+                    "term_id": term_id,
+                    "frequency": frequency,
+                    "positions": positions,
+                })
 
-        forward_records.append({
-            "doc_id": doc_id,
-            "terms": forward_terms,
-        })
+                inverted[word].append([doc_id, frequency])
 
-        documents.append({
-            "doc_id": doc_id,
-            "game": game,
-        })
+            forward_file.write(
+                json.dumps({"doc_id": doc_id, "terms": forward_terms}) + "\n"
+            )
 
-        document_lengths.append(len(words))
+            doc_offsets.append(docs_file.tell())
+            docs_file.write(
+                (
+                    json.dumps(
+                        {"doc_id": doc_id, "game": game},
+                        ensure_ascii=False,
+                    ) + "\n"
+                ).encode("utf-8")
+            )
 
-        if (doc_id + 1) % 100 == 0:
-            print(f"Indexed {doc_id + 1} games...")
+            document_lengths.append(len(words))
+
+            if (doc_id + 1) % 100 == 0:
+                print(f"Indexed {doc_id + 1} games...")
+
+    num_docs = len(document_lengths)
+
+    # Save document byte offsets.
+    with open(index_dir / "doc_offsets.json", "w", encoding="utf-8") as file:
+        json.dump(doc_offsets, file)
 
     # Save lexicon.
     with open(index_dir / "lexicon.json", "w", encoding="utf-8") as file:
         json.dump(lexicon, file, ensure_ascii=False)
-
-    # Save original game records.
-    with open(index_dir / "documents.jsonl", "w", encoding="utf-8") as file:
-        for record in documents:
-            file.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-    # Save forward index.
-    with open(index_dir / "forward_index.jsonl", "w", encoding="utf-8") as file:
-        for record in forward_records:
-            file.write(json.dumps(record) + "\n")
 
     # Group inverted-index terms into barrels.
     barrels = defaultdict(dict)
@@ -193,7 +202,6 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
     for word, postings in inverted.items():
         term_id = lexicon[word]
         barrel_number = (term_id - 1) // TERMS_PER_BARREL
-
         barrels[barrel_number][str(term_id)] = postings
 
     # Write each barrel and its offset table.
@@ -201,23 +209,23 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
         write_barrel(barrel_dir, barrel_number, term_postings)
 
     average_length = (
-        sum(document_lengths) / len(document_lengths)
-        if document_lengths else 0
+        sum(document_lengths) / num_docs if num_docs else 0
     )
 
     stats = {
-        "num_docs": len(documents),
+        "num_docs": num_docs,
         "num_terms": len(lexicon),
         "avg_doc_len": average_length,
         "terms_per_barrel": TERMS_PER_BARREL,
         "num_barrels": len(barrels),
     }
 
-    with open(index_dir / "stats.json", "w", encoding="utf-8") as file:
-        json.dump(stats, file, indent=4)
-
     with open(index_dir / "doc_lengths.json", "w", encoding="utf-8") as file:
         json.dump(document_lengths, file)
+
+    # stats.json is written last: it is the "commit" marker of a finished build.
+    with open(index_dir / "stats.json", "w", encoding="utf-8") as file:
+        json.dump(stats, file, indent=4)
 
     print("\nINDEX BUILD COMPLETE")
     print("--------------------")
@@ -239,9 +247,15 @@ def main():
         default=DEFAULT_DATA,
         help="Path to the input JSONL dataset.",
     )
+    parser.add_argument(
+        "--index-dir",
+        type=Path,
+        default=INDEX_DIR,
+        help="Where to write the index files.",
+    )
 
     args = parser.parse_args()
-    build_index(args.data)
+    build_index(args.data, args.index_dir)
 
 
 if __name__ == "__main__":
