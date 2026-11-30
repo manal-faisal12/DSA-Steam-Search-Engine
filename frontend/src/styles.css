@@ -82,3 +82,4 @@ button.tab.current { color: #fff; border-color: #9fc2e6; }
 .score-details { margin-top: .75rem; border-top: 1px dashed var(--line); padding-top: .6rem; }
 .score-details summary { cursor: pointer; color: var(--link); font-size: .9rem; }
 .score-details[open] summary { margin-bottom: .6rem; }
+.results > * { min-width: 0; }
