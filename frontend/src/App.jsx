@@ -78,7 +78,7 @@ export default function App() {
     searchGames(submitted, { filters: toApiFilters(filters), page, signal: controller.signal, explain: showInternals })
       .then((payload) => setSearch({
         status: "success", results: payload.results, total: payload.total, tookMs: payload.took_ms,
-        explain: payload.explain, message: "",
+        explain: payload.explain, didYouMean: payload.did_you_mean, message: "",
       }))
       .catch((error) => {
         if (error.name === "AbortError") return;
@@ -97,6 +97,11 @@ export default function App() {
     setPage(1);
     setSubmitted(trimmed);
   }, []);
+
+  function acceptSuggestion(text) {
+    setQuery(text);
+    handleSubmit(text);
+  }
 
   function changePage(next) {
     setPage(next);
@@ -146,7 +151,20 @@ export default function App() {
           {loading && search.results.length === 0 && <p>Searching the catalogue…</p>}
           {search.status === "error" && <p className="error" role="alert">{search.message}</p>}
           {search.status === "success" && search.total === 0 && (
-            <p>No games matched “{submitted}”. Try fewer words or clear the filters.</p>
+            <p>
+              No games matched “{submitted}”.{" "}
+              {search.didYouMean ? (
+                <>
+                  Did you mean{" "}
+                  <button type="button" className="link-button" onClick={() => acceptSuggestion(search.didYouMean)}>
+                    {search.didYouMean}
+                  </button>
+                  ?
+                </>
+              ) : (
+                "Try fewer words or clear the filters."
+              )}
+            </p>
           )}
           {showInternals && search.explain && <ExplainPanel explain={search.explain} />}
           {search.status === "success" && search.total > 0 && (
