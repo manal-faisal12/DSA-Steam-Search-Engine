@@ -156,7 +156,7 @@ class GameSearchIndex:
     def search(self, query, top_k=10):
         """Search games using AND semantics and BM25 ranking."""
 
-        terms = tokenize(query, remove_stopwords=True)
+        terms = tokenize(query, remove_stopwords=self.stats.get("stopwords_removed", True))
 
         if not terms:
             return []

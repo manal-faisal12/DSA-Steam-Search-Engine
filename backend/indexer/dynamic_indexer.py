@@ -142,7 +142,8 @@ class DynamicIndexer:
 
         words = tokenize(
             get_searchable_text(game),
-            remove_stopwords=True,
+            # follow the index being extended: an older index built without stopwords stays that way
+            remove_stopwords=stats.get("stopwords_removed", True),
         )
 
         if not words:

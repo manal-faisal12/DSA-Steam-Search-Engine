@@ -15,7 +15,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from backend.tokenizer.tokenizer import tokenize
+from backend.tokenizer.tokenizer import REMOVE_STOPWORDS, tokenize
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -142,7 +142,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
 
         for doc_id, game in enumerate(read_jsonl(data_path)):
             searchable_text = get_searchable_text(game)
-            words = tokenize(searchable_text, remove_stopwords=True)
+            words = tokenize(searchable_text, remove_stopwords=REMOVE_STOPWORDS)
 
             term_data = defaultdict(list)
 
@@ -218,6 +218,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
         "avg_doc_len": average_length,
         "terms_per_barrel": TERMS_PER_BARREL,
         "num_barrels": len(barrels),
+        "stopwords_removed": REMOVE_STOPWORDS,
     }
 
     with open(index_dir / "doc_lengths.json", "w", encoding="utf-8") as file:
