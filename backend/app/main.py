@@ -72,6 +72,7 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
             limit=limit,
             took_ms=round(page.took_ms, 2),
             engine="bm25_barrels",
+            did_you_mean=page.did_you_mean,
             explain=ExplainInfo(**page.explain, **{k: round(v, 3) for k, v in page.timings.items()})
             if page.explain is not None else None,
         )
