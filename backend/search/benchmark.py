@@ -11,13 +11,14 @@ from pathlib import Path
 
 from backend.indexer.index_reader import GameSearchIndex, INDEX_DIR
 
-ONE_WORD = ["space", "farming", "zombie", "puzzle", "racing"]
+ONE_WORD = ["space", "farming", "zombie", "puzzle", "racing", "the"]
 FIVE_WORD = [
     "relaxing farming simulation game animals",
     "open world survival crafting game",
     "space strategy turn based combat",
     "cooperative horror survival game online",
     "pixel art roguelike dungeon crawler",
+    "the legend of the lost city",   # common words are indexed, so they must stay fast too
 ]
 
 

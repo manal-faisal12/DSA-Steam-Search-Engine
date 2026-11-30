@@ -59,10 +59,17 @@ def test_multi_word_query_requires_every_word(client):
     assert titles(response) == ["Space Farm"]
 
 
-def test_stopword_only_query_returns_nothing(client):
-    response = client.get("/search", params={"query": "the"})
-    assert response.status_code == 200
-    assert response.json()["total"] == 0
+def test_common_words_are_searchable_as_the_handout_requires(client):
+    # "Data structures and Algorithms" must match pages containing all of its words, including "and"
+    response = client.get("/search", params={"query": "space strategy and planets"})
+    assert titles(response) == ["Space Tactics"]
+    only_stopword = client.get("/search", params={"query": "the"})
+    assert only_stopword.json()["total"] == 1 and titles(only_stopword) == ["Space Farm"]
+
+
+def test_punctuation_only_query_returns_nothing(client):
+    response = client.get("/search", params={"query": "!!!"})
+    assert response.status_code == 200 and response.json()["total"] == 0
 
 
 def test_search_rejects_blank_query(client):

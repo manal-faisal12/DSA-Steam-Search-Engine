@@ -324,7 +324,7 @@ class IndexSearchService:
         started = time.perf_counter()
         snapshot = self.snapshot  # one reference: index, trie and metadata stay consistent
         index = snapshot.index
-        terms = tokenize(query, remove_stopwords=True)
+        terms = tokenize(query, remove_stopwords=index.stats.get("stopwords_removed", True))
         tokenized = time.perf_counter()
         if not terms:
             nothing = _explain_summary(index, [], {}, 0, filters) if explain else None

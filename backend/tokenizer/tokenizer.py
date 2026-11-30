@@ -11,6 +11,13 @@ STOPWORDS = frozenset(
 )
 
 
+# The handout says a search for "Data structures and Algorithms" must retrieve the pages that
+# contain all four words, including "and". So common words stay in the index and in queries.
+# New indexes record this choice in stats.json ("stopwords_removed"); an older index built
+# with stopwords removed keeps being queried the old way, so the two can never disagree.
+REMOVE_STOPWORDS = False
+
+
 def _fold_accents(text: str) -> str:
     """'pokémon' -> 'pokemon' so accented words are not split into fragments."""
     if text.isascii():
@@ -30,7 +37,7 @@ def tokenize(text: str, remove_stopwords: bool = False) -> list[str]:
     """
     Lowercase, fold accents, split on non-alphanumerics.
     remove_stopwords=True also drops stopwords and single-letter junk (the 's' in "don't").
-    The index is built with remove_stopwords=True, so queries must use it too.
+    Indexing and querying must use the same setting; see REMOVE_STOPWORDS above.
     """
     tokens = _TOKEN_RE.findall(_fold_accents((text or "").lower()))
     if remove_stopwords:

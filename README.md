@@ -35,6 +35,14 @@ Titles (and each later word of a title), tags and genres go into a radix trie. E
 entries (games ranked by review count, tags by how many games use them), so a lookup costs the length of the
 prefix and does not depend on how many titles share it. Typical lookup time is well under 1 ms (limit: 100 ms).
 
+### Common words
+Words like "and" and "the" are indexed like any other word, because the project requires that a search for
+"Data structures and Algorithms" retrieves pages containing all four words. They hardly change the ranking, since
+BM25 gives a word that appears in almost every game almost no weight. The index records this in `stats.json`
+(`"stopwords_removed": false`), and searches follow whatever the index was built with, so an index built earlier
+without common words keeps working. Rebuild the index to get the new behaviour:
+`python -m backend.indexer.index_builder --data data/processed/games.jsonl`.
+
 ### Under the hood and score breakdown
 Tick **Show how the search works** under the filters to see what the engine did for the current search: the
 term ID, barrel file and byte offset of every query word, how many games contain it (its IDF), how many postings were
