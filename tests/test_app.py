@@ -208,3 +208,18 @@ def test_explain_respects_filters_and_pagination(client):
     payload = client.get("/search", params={"query": "farm", "explain": "true", "genre": "Casual", "limit": 1}).json()
     assert payload["explain"]["filters_applied"] is True
     assert payload["total"] == 1 and payload["results"][0]["title"] == "Farm Valley"
+
+
+def test_search_suggests_a_correction_for_a_typo(client):
+    payload = client.get("/search", params={"query": "spase tactics"}).json()
+    assert payload["total"] == 0
+    assert payload["did_you_mean"] == "space tactics"
+
+
+def test_search_without_typo_has_no_suggestion(client):
+    assert client.get("/search", params={"query": "space"}).json()["did_you_mean"] is None
+
+
+def test_suggestion_is_not_repeated_on_later_pages(client):
+    payload = client.get("/search", params={"query": "spase", "offset": 10}).json()
+    assert payload["did_you_mean"] is None

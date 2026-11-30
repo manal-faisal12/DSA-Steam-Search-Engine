@@ -74,6 +74,7 @@ class SearchResponse(BaseModel):
     took_ms: float = Field(ge=0)
     engine: str
     explain: ExplainInfo | None = None
+    did_you_mean: str | None = None
 
 
 class HealthResponse(BaseModel):

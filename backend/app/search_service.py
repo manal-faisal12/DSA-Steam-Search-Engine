@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
 from backend.search.bm25 import idf
+from backend.search.spell import SpellChecker
 from backend.search.trie import AutocompleteTrie, build_trie
 from backend.tokenizer.tokenizer import tokenize
 
@@ -67,13 +68,14 @@ class DocMeta(NamedTuple):
     genres: frozenset[str]
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Snapshot:
     """Everything a search needs, published together so a swap is one assignment."""
 
     index: GameSearchIndex
     trie: AutocompleteTrie
     meta: list[DocMeta | None]
+    spell: SpellChecker | None = None  # built the first time a search finds nothing
 
 
 def _load_snapshot(index_dir: Path) -> _Snapshot:
@@ -112,6 +114,8 @@ class SearchPage:
     timings: dict[str, float] = field(default_factory=dict)
     # filled only when the caller asks to explain the search
     explain: dict[str, Any] | None = None
+    # a corrected query that does return results, when the search found nothing
+    did_you_mean: str | None = None
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -201,6 +205,7 @@ class IndexSearchService:
         self.index_dir = Path(index_dir)
         self._snapshot: _Snapshot | None = None
         self._lock = threading.Lock()
+        self._spell_lock = threading.Lock()
         # One writer thread: new games are added one at a time while searches
         # keep reading the current snapshot.
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="indexer")
@@ -277,6 +282,33 @@ class IndexSearchService:
                     job["error"] = job["error"] or f"index reload failed: {error}"
         job["status"] = "error" if job["error"] else "done"
 
+    # ---- spelling ------------------------------------------------------
+    def _spell_checker(self, snapshot: _Snapshot) -> SpellChecker:
+        if snapshot.spell is None:
+            with self._spell_lock:
+                if snapshot.spell is None:
+                    snapshot.spell = SpellChecker(snapshot.index.barrels.lexicon)
+        return snapshot.spell
+
+    def _did_you_mean(self, snapshot: _Snapshot, terms: list[str], candidate_filter) -> str | None:
+        """Fix misspelled words and return the new query, but only if it finds games."""
+        barrels = snapshot.index.barrels
+        spell = self._spell_checker(snapshot)
+        fixed, changed = [], False
+        for term in terms:
+            if term in barrels.lexicon:
+                fixed.append(term)
+                continue
+            better = spell.best(term, lambda word: len(barrels.get_postings(word)))
+            if better is None:
+                return None
+            fixed.append(better)
+            changed = True
+        if not changed:  # every word is spelled right; the words just never appear together
+            return None
+        found = snapshot.index.ranker.search(fixed, top_k=1, require_all=True, candidate_filter=candidate_filter)
+        return " ".join(fixed) if found else None
+
     # ---- querying ------------------------------------------------------
     def suggest(self, prefix: str, limit: int = 5) -> list[dict[str, str]]:
         return self.trie.suggest(prefix, limit)
@@ -312,6 +344,9 @@ class IndexSearchService:
             terms, top_k=None, require_all=True, candidate_filter=candidate_filter,
         )
         ranked_at = time.perf_counter()
+        suggestion = None
+        if not ranked and offset == 0:
+            suggestion = self._did_you_mean(snapshot, terms, candidate_filter)
         shown = [
             (doc_id, _to_result(index.get_document(doc_id)["game"], score))
             for doc_id, score in ranked[offset:offset + limit]
@@ -333,6 +368,7 @@ class IndexSearchService:
         return SearchPage(
             total=len(ranked), results=[result for _, result in shown],
             took_ms=(finished - started) * 1000, terms=terms, timings=timings, explain=details,
+            did_you_mean=suggestion,
         )
 
 
