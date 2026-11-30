@@ -88,3 +88,33 @@ def test_explain_reports_cache_use_and_barrel_reads(tmp_path_factory):
 def test_explain_for_a_stopword_only_query(service):
     page = service.search("the", explain=True)
     assert page.total == 0 and page.explain["terms"] == []
+
+
+def test_did_you_mean_corrects_a_typo_that_finds_games(service):
+    page = service.search("spase")
+    assert page.total == 0 and page.did_you_mean == "space"
+
+
+def test_did_you_mean_fixes_every_misspelled_word(service):
+    assert service.search("spase farn").did_you_mean == "space farm"
+
+
+def test_no_suggestion_when_the_search_already_has_results(service):
+    assert service.search("space").did_you_mean is None
+
+
+def test_no_suggestion_for_gibberish(service):
+    assert service.search("qwertyuiopx").did_you_mean is None
+
+
+def test_no_suggestion_when_all_words_are_spelled_right(service):
+    # both words exist, but no single game contains both "strategy" and "animals"
+    page = service.search("strategy animals")
+    assert page.total == 0 and page.did_you_mean is None
+
+
+def test_suggestion_must_respect_the_filters(service):
+    from backend.app.search_service import SearchFilters
+    # "spase" -> "space" exists, but only in strategy/simulation games, not in Casual ones
+    page = service.search("spase", filters=SearchFilters(genre="Casual"))
+    assert page.did_you_mean is None
