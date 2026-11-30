@@ -43,6 +43,14 @@ scanned, whether the postings came from disk or the cache, and the time spent in
 `GET /search?...&explain=true`. The flag is off by default, so normal searches are unchanged; with it on, a search
 takes about 1 ms longer.
 
+### Did you mean
+When a search finds nothing, each query word that is not in the lexicon is replaced by the closest indexed word.
+`backend/search/spell.py` measures closeness with our own edit distance (insert, delete, replace, or swap two
+neighbouring letters; one mistake allowed in words under 7 letters, two in longer ones). A bigram index (pairs of
+neighbouring letters) narrows the ~190,000 indexed words to a few hundred before any distance is computed. Ties are
+won by the word that appears in more games. The corrected query is only suggested if it really returns games under
+the same filters, and the whole step runs only for searches that found nothing. The response field is `did_you_mean`.
+
 ### Adding new content
 `POST /games` accepts one or more games (manual form, JSON file, or text file in the UI). A single background
 writer thread adds them with the dynamic indexer, then loads a fresh index and trie and swaps them in with
