@@ -14,7 +14,7 @@ async function getJson(path, params, signal, failureMessage) {
   return response.json();
 }
 
-export function searchGames(query, { filters = {}, page = 1, signal } = {}) {
+export function searchGames(query, { filters = {}, page = 1, signal, explain = false } = {}) {
   const params = new URLSearchParams({
     query,
     limit: String(PAGE_SIZE),
@@ -23,6 +23,7 @@ export function searchGames(query, { filters = {}, page = 1, signal } = {}) {
   for (const [key, value] of Object.entries(filters)) {
     if (value !== "" && value !== null && value !== undefined) params.set(key, String(value));
   }
+  if (explain) params.set("explain", "true");
   return getJson("/search", params, signal, "Search is unavailable. Please try again shortly.");
 }
 
