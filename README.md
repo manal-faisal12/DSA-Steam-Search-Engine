@@ -35,6 +35,14 @@ Titles (and each later word of a title), tags and genres go into a radix trie. E
 entries (games ranked by review count, tags by how many games use them), so a lookup costs the length of the
 prefix and does not depend on how many titles share it. Typical lookup time is well under 1 ms (limit: 100 ms).
 
+### Under the hood and score breakdown
+Tick **Show how the search works** under the filters to see what the engine did for the current search: the
+term ID, barrel file and byte offset of every query word, how many games contain it (its IDF), how many postings were
+scanned, whether the postings came from disk or the cache, and the time spent in each step. Each result also has a
+**Why this result?** section that splits its BM25 score into one part per query word. Both come from
+`GET /search?...&explain=true`. The flag is off by default, so normal searches are unchanged; with it on, a search
+takes about 1 ms longer.
+
 ### Adding new content
 `POST /games` accepts one or more games (manual form, JSON file, or text file in the UI). A single background
 writer thread adds them with the dynamic indexer, then loads a fresh index and trie and swaps them in with
@@ -79,6 +87,7 @@ Run the tests with `python -m pytest`. Check speed and memory with `python -m ba
 |---|---|
 | `GET /search?query=space strategy&limit=10&offset=0` | Ranked games, `total` matches, `took_ms` |
 | `...&genre=Strategy&min_price=0&max_price=10&year_from=2015&year_to=2024` | Same search with filters |
+| `...&explain=true` | Same search plus lookup details and a score breakdown for each result |
 | `GET /suggest?q=star` | Up to 5 suggestions, each marked `game` or `tag` |
 | `POST /games` with `{"games":[{"title":"…","description":"…"}]}` | `202` and a job id |
 | `GET /games/jobs/{id}` | `queued`, `running`, `done` or `error` |
