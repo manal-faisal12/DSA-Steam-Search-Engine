@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PAGE_SIZE, searchGames } from "./api";
 import Filters, { EMPTY_FILTERS, toApiFilters } from "./Filters";
 import AddContent from "./AddContent";
+import ExplainPanel from "./ExplainPanel";
+import ScoreDetails from "./ScoreDetails";
 import SearchBox from "./SearchBox";
 
 function GameCard({ game }) {
@@ -16,6 +18,7 @@ function GameCard({ game }) {
       <p className="game-meta">{metadata.join(" · ")}</p>
       <p>{game.short_description || "No short description available."}</p>
       {game.genres.length > 0 && <p className="tags">{game.genres.join(" · ")}</p>}
+      <ScoreDetails breakdown={game.breakdown} />
     </article>
   );
 }
@@ -48,35 +51,47 @@ function Footer() {
   );
 }
 
+const INTERNALS_KEY = "showInternals";
+
+function readStoredFlag() {
+  try {
+    return window.localStorage.getItem(INTERNALS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [submitted, setSubmitted] = useState("");
-  const [search, setSearch] = useState({ status: "idle", results: [], total: 0, tookMs: 0, message: "" });
+  const [search, setSearch] = useState({ status: "idle", results: [], total: 0, tookMs: 0, explain: null, message: "" });
   const [view, setView] = useState("search");
+  const [showInternals, setShowInternals] = useState(readStoredFlag);
   const resultsRef = useRef(null);
 
   useEffect(() => {
     if (!submitted) return undefined;
     const controller = new AbortController();
     setSearch((current) => ({ ...current, status: "loading", message: "" }));
-    searchGames(submitted, { filters: toApiFilters(filters), page, signal: controller.signal })
+    searchGames(submitted, { filters: toApiFilters(filters), page, signal: controller.signal, explain: showInternals })
       .then((payload) => setSearch({
-        status: "success", results: payload.results, total: payload.total, tookMs: payload.took_ms, message: "",
+        status: "success", results: payload.results, total: payload.total, tookMs: payload.took_ms,
+        explain: payload.explain, message: "",
       }))
       .catch((error) => {
         if (error.name === "AbortError") return;
-        setSearch({ status: "error", results: [], total: 0, tookMs: 0, message: error.message });
+        setSearch({ status: "error", results: [], total: 0, tookMs: 0, explain: null, message: error.message });
       });
     return () => controller.abort();
-  }, [submitted, filters, page]);
+  }, [submitted, filters, page, showInternals]);
 
   const handleSubmit = useCallback((text) => {
     const trimmed = text.trim();
     if (!trimmed) {
       setSubmitted("");
-      setSearch({ status: "error", results: [], total: 0, tookMs: 0, message: "Enter a game, genre, or keyword to search." });
+      setSearch({ status: "error", results: [], total: 0, tookMs: 0, explain: null, message: "Enter a game, genre, or keyword to search." });
       return;
     }
     setPage(1);
@@ -86,6 +101,16 @@ export default function App() {
   function changePage(next) {
     setPage(next);
     resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function toggleInternals(event) {
+    const next = event.target.checked;
+    setShowInternals(next);
+    try {
+      window.localStorage.setItem(INTERNALS_KEY, next ? "1" : "0");
+    } catch {
+      /* the setting just won't be remembered */
+    }
   }
 
   function changeFilters(next) {
@@ -110,6 +135,10 @@ export default function App() {
           <p>Search tens of thousands of Steam games by title, description, genre or tag.</p>
           <SearchBox value={query} onChange={setQuery} onSubmit={handleSubmit} busy={loading} />
           <Filters filters={filters} onChange={changeFilters} />
+          <label className="internals-toggle">
+            <input type="checkbox" checked={showInternals} onChange={toggleInternals} />
+            Show how the search works
+          </label>
         </section>
 
         <section className="results" ref={resultsRef} aria-live="polite" aria-busy={loading}>
@@ -119,6 +148,7 @@ export default function App() {
           {search.status === "success" && search.total === 0 && (
             <p>No games matched “{submitted}”. Try fewer words or clear the filters.</p>
           )}
+          {showInternals && search.explain && <ExplainPanel explain={search.explain} />}
           {search.status === "success" && search.total > 0 && (
             <p className="summary">
               {search.total.toLocaleString()} result{search.total === 1 ? "" : "s"} in {Math.round(search.tookMs)} ms

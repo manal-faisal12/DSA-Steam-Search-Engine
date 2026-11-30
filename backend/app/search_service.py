@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
+from backend.search.bm25 import idf
 from backend.search.trie import AutocompleteTrie, build_trie
 from backend.tokenizer.tokenizer import tokenize
 
@@ -107,6 +108,10 @@ class SearchPage:
     results: list[dict[str, Any]]
     took_ms: float = 0.0
     terms: list[str] = field(default_factory=list)
+    # milliseconds spent in each phase: tokenize, rank, fetch (reading the shown documents)
+    timings: dict[str, float] = field(default_factory=dict)
+    # filled only when the caller asks to explain the search
+    explain: dict[str, Any] | None = None
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -120,6 +125,73 @@ def _to_float(value: Any) -> float:
         return max(float(value), 0.0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _term_location(barrels, term: str) -> tuple[int, int] | None:
+    """Return (term_id, barrel_number) for a word, or None if it is not indexed."""
+    term_id = barrels.lexicon.get(term)
+    if term_id is None:
+        return None
+    term_id = int(term_id)
+    return term_id, (term_id - 1) // barrels.stats["terms_per_barrel"]
+
+
+def _is_cached(barrels, term: str) -> bool:
+    """True if the postings of this word are already in the barrel cache."""
+    location = _term_location(barrels, term)
+    return location is not None and (location[1], location[0]) in barrels.cache
+
+
+def describe_term(index: GameSearchIndex, term: str, from_cache: bool) -> dict[str, Any]:
+    """Describe how one query word is found in the index (shown by the explain panel)."""
+    barrels = index.barrels
+    location = _term_location(barrels, term)
+    if location is None:
+        return {"term": term, "in_index": False, "term_id": None, "barrel": None,
+                "byte_offset": None, "doc_freq": 0, "idf": 0.0, "from_cache": False}
+    term_id, barrel = location
+    postings = barrels.get_postings(term)  # a cache hit by now, so no second disk read
+    offset = barrels.offset_cache.get(barrel, {}).get(str(term_id))
+    doc_freq = len(postings)
+    return {
+        "term": term, "in_index": True, "term_id": term_id, "barrel": barrel,
+        "byte_offset": offset, "doc_freq": doc_freq,
+        "idf": round(idf(index.stats["num_docs"], doc_freq), 4) if doc_freq else 0.0,
+        "from_cache": from_cache,
+    }
+
+
+def score_breakdown(index: GameSearchIndex, terms: list[str], doc_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Explain the BM25 score of the given documents, word by word.
+
+    Only the few documents on the current page are explained, so the cost is one
+    pass over each query word's postings.  The numbers come from the ranker's own
+    scoring function, so they add up to the score shown for each result.
+    """
+    wanted = set(doc_ids)
+    ranker = index.ranker
+    per_doc: dict[int, list[dict[str, Any]]] = {doc_id: [] for doc_id in doc_ids}
+    for term in dict.fromkeys(terms):
+        postings = index.barrels.get_postings(term)
+        if not postings:
+            continue
+        weight = idf(ranker.N, len(postings))
+        for doc_id, tf in postings:
+            if doc_id in wanted:
+                per_doc[doc_id].append({
+                    "term": term, "tf": tf, "idf": round(weight, 4),
+                    "score": round(ranker.term_score(tf, doc_id, weight), 4),
+                })
+    breakdown = {}
+    for doc_id, parts in per_doc.items():
+        breakdown[doc_id] = {
+            "terms": parts,
+            "bm25": round(sum(part["score"] for part in parts), 4),
+            "doc_length": index.doc_lengths[doc_id],
+            "avg_doc_len": round(ranker.avgdl, 2),
+            "bonuses": [],  # filled in when title/tag/popularity/recency ranking is connected
+        }
+    return breakdown
 
 
 class IndexSearchService:
@@ -215,13 +287,19 @@ class IndexSearchService:
         limit: int = 10,
         offset: int = 0,
         filters: SearchFilters | None = None,
+        explain: bool = False,
     ) -> SearchPage:
         started = time.perf_counter()
         snapshot = self.snapshot  # one reference: index, trie and metadata stay consistent
         index = snapshot.index
         terms = tokenize(query, remove_stopwords=True)
+        tokenized = time.perf_counter()
         if not terms:
-            return SearchPage(total=0, results=[], terms=[])
+            nothing = _explain_summary(index, [], {}, 0, filters) if explain else None
+            return SearchPage(total=0, results=[], terms=[], explain=nothing)
+
+        # Remember which words were already cached *before* ranking reads them.
+        was_cached = {t: _is_cached(index.barrels, t) for t in dict.fromkeys(terms)} if explain else {}
 
         candidate_filter = None
         if filters is not None and filters.active:
@@ -233,13 +311,42 @@ class IndexSearchService:
         ranked = index.ranker.search(
             terms, top_k=None, require_all=True, candidate_filter=candidate_filter,
         )
-        results = [
-            _to_result(index.get_document(doc_id)["game"], score)
+        ranked_at = time.perf_counter()
+        shown = [
+            (doc_id, _to_result(index.get_document(doc_id)["game"], score))
             for doc_id, score in ranked[offset:offset + limit]
             if 0 <= doc_id < len(index.doc_offsets)
         ]
-        took = (time.perf_counter() - started) * 1000
-        return SearchPage(total=len(ranked), results=results, took_ms=took, terms=terms)
+        finished = time.perf_counter()
+        timings = {
+            "tokenize_ms": (tokenized - started) * 1000,
+            "rank_ms": (ranked_at - tokenized) * 1000,
+            "fetch_ms": (finished - ranked_at) * 1000,
+        }
+        details = None
+        if explain:
+            details = _explain_summary(index, terms, was_cached, len(ranked), filters)
+            breakdown = score_breakdown(index, terms, [doc_id for doc_id, _ in shown])
+            for doc_id, result in shown:
+                result["breakdown"] = breakdown[doc_id]
+            details["explain_ms"] = round((time.perf_counter() - finished) * 1000, 3)
+        return SearchPage(
+            total=len(ranked), results=[result for _, result in shown],
+            took_ms=(finished - started) * 1000, terms=terms, timings=timings, explain=details,
+        )
+
+
+def _explain_summary(index, terms, was_cached, matches, filters) -> dict[str, Any]:
+    infos = [describe_term(index, term, was_cached.get(term, False)) for term in dict.fromkeys(terms)]
+    return {
+        "terms": infos,
+        "postings_scanned": sum(info["doc_freq"] for info in infos),
+        "barrels_read": sorted({info["barrel"] for info in infos if info["in_index"] and not info["from_cache"]}),
+        "cache_hits": sum(1 for info in infos if info["from_cache"]),
+        "matches": matches,
+        "filters_applied": bool(filters is not None and filters.active),
+        "index_docs": index.stats["num_docs"],
+    }
 
 
 def _to_result(game: dict[str, Any], score: float) -> dict[str, Any]:
