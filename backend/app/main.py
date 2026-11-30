@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .schemas import (
     AddGamesRequest,
+    ExplainInfo,
     GameResult,
     HealthResponse,
     JobStatus,
@@ -56,10 +57,11 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
         max_price: float | None = Query(default=None, ge=0),
         year_from: int | None = Query(default=None, ge=1970, le=2100),
         year_to: int | None = Query(default=None, ge=1970, le=2100),
+        explain: bool = Query(default=False),
     ) -> SearchResponse:
         filters = SearchFilters(genre or None, min_price, max_price, year_from, year_to)
         try:
-            page = service.search(query, limit=limit, offset=offset, filters=filters)
+            page = service.search(query, limit=limit, offset=offset, filters=filters, explain=explain)
         except IndexUnavailableError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         return SearchResponse(
@@ -70,6 +72,8 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
             limit=limit,
             took_ms=round(page.took_ms, 2),
             engine="bm25_barrels",
+            explain=ExplainInfo(**page.explain, **{k: round(v, 3) for k, v in page.timings.items()})
+            if page.explain is not None else None,
         )
 
     @app.get("/suggest", response_model=SuggestResponse)

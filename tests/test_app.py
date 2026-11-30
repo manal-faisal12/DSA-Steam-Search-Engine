@@ -184,3 +184,27 @@ def test_add_games_validates_input(writable_client):
     assert client.post("/games", json={"games": []}).status_code == 422
     assert client.post("/games", json={"games": [{"title": " ", "description": "x"}]}).status_code == 422
     assert client.get("/games/jobs/nope").status_code == 404
+
+
+def test_search_has_no_explain_data_by_default(client):
+    payload = client.get("/search", params={"query": "space"}).json()
+    assert payload["explain"] is None
+    assert all(row["breakdown"] is None for row in payload["results"])
+
+
+def test_explain_flag_returns_lookup_details_and_breakdowns(client):
+    payload = client.get("/search", params={"query": "space farm", "explain": "true"}).json()
+    info = payload["explain"]
+    assert [t["term"] for t in info["terms"]] == ["space", "farm"]
+    assert info["matches"] == payload["total"] == 1
+    assert info["postings_scanned"] >= 2
+    assert {"tokenize_ms", "rank_ms", "fetch_ms", "explain_ms"} <= set(info)
+    row = payload["results"][0]
+    assert abs(row["breakdown"]["bm25"] - row["score"]) < 1e-3
+    assert [part["term"] for part in row["breakdown"]["terms"]] == ["space", "farm"]
+
+
+def test_explain_respects_filters_and_pagination(client):
+    payload = client.get("/search", params={"query": "farm", "explain": "true", "genre": "Casual", "limit": 1}).json()
+    assert payload["explain"]["filters_applied"] is True
+    assert payload["total"] == 1 and payload["results"][0]["title"] == "Farm Valley"
