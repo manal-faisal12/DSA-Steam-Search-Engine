@@ -85,10 +85,15 @@ def test_explain_reports_cache_use_and_barrel_reads(tmp_path_factory):
     assert second["cache_hits"] == 1 and second["barrels_read"] == []
 
 
-def test_explain_for_a_stopword_only_query(service):
-    page = service.search("the", explain=True)
+def test_explain_for_a_query_with_no_words(service):
+    page = service.search("!!!", explain=True)
     assert page.total == 0 and page.explain["terms"] == []
 
+
+def test_explain_lists_common_words_like_any_other_word(service):
+    page = service.search("space and", explain=True)
+    assert [t["term"] for t in page.explain["terms"]] == ["space", "and"]
+    assert page.total == 1
 
 def test_did_you_mean_corrects_a_typo_that_finds_games(service):
     page = service.search("spase")
@@ -118,3 +123,19 @@ def test_suggestion_must_respect_the_filters(service):
     # "spase" -> "space" exists, but only in strategy/simulation games, not in Casual ones
     page = service.search("spase", filters=SearchFilters(genre="Casual"))
     assert page.did_you_mean is None
+
+
+def test_an_older_index_built_without_stopwords_is_still_queried_without_them(tmp_path, monkeypatch):
+    import backend.indexer.index_builder as builder
+    monkeypatch.setattr(builder, "REMOVE_STOPWORDS", True)
+    data = tmp_path / "games.jsonl"
+    data.write_text("\n".join(json.dumps(game) for game in GAMES), encoding="utf-8")
+    build_index(data_path=data, index_dir=tmp_path / "index")
+    old = IndexSearchService(tmp_path / "index")
+    assert old.index.stats["stopwords_removed"] is True
+    # "and" is not in this index, so the query must ignore it instead of matching nothing
+    assert old.search("space and").total == 2
+
+
+def test_new_indexes_record_that_stopwords_are_kept(service):
+    assert service.index.stats["stopwords_removed"] is False
