@@ -63,3 +63,23 @@ button.tab.current { color: #fff; border-color: #9fc2e6; }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .status { color: #9fe3b5; min-height: 1.5rem; }
 @media (max-width: 600px) { .add-form .row { grid-template-columns: 1fr; } }
+.internals-toggle { display: inline-flex; align-items: center; gap: .5rem; margin-top: 1rem; color: #dbe9f7; font-size: .9rem; cursor: pointer; }
+.internals-toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+.explain-panel { padding: 1.25rem; border: 1px solid #35597f; border-radius: .8rem; background: #0f2540; }
+.explain-panel h2 { margin: 0 0 .6rem; font-size: 1.1rem; color: var(--accent); }
+.explain-summary { margin: 0 0 1rem; line-height: 1.55; }
+.explain-note { margin: .75rem 0 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.table-scroll { overflow-x: auto; }
+.explain-table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.explain-table th, .explain-table td { padding: .45rem .6rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.explain-table thead th { color: #b9e6f2; font-weight: 700; }
+.explain-table tbody th { font-weight: 700; color: #fff; }
+.timeline-bar { display: flex; height: .8rem; overflow: hidden; border-radius: .4rem; background: var(--line); }
+.timeline-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: .6rem 0 1rem; padding: 0; list-style: none; font-size: .85rem; color: var(--muted); }
+.timeline-legend strong { color: #fff; }
+.swatch { display: inline-block; width: .7rem; height: .7rem; margin-right: .4rem; border-radius: .15rem; }
+.phase-a { background: #8fd3ff; } .phase-b { background: #f7bb4a; } .phase-c { background: #9fe3b5; }
+.score-details { margin-top: .75rem; border-top: 1px dashed var(--line); padding-top: .6rem; }
+.score-details summary { cursor: pointer; color: var(--link); font-size: .9rem; }
+.score-details[open] summary { margin-bottom: .6rem; }
+.results > * { min-width: 0; }
