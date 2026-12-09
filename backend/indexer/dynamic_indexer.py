@@ -268,12 +268,55 @@ class DynamicIndexer:
 
         return self.add_game(game)
 
+
     def add_text(self, title, description, game_id):
         """Add plain-text content as a searchable game record."""
 
         game = {
             "id": str(game_id),
             "title": title,
+            "description": description,
+            "short_description": description,
+            "genres": [],
+            "tags": [],
+            "categories": [],
+            "developers": [],
+            "publishers": [],
+        }
+
+        return self.add_game(game)
+
+    def add_text_file(self, text_path, game_id, title=None):
+        """Read a real .txt file and add its contents as a searchable game."""
+
+        text_path = Path(text_path)
+
+        if not text_path.exists():
+            raise FileNotFoundError(
+                f"Text file not found: {text_path}"
+            )
+
+        if text_path.suffix.lower() != ".txt":
+            raise ValueError("Input file must have a .txt extension.")
+
+        description = text_path.read_text(
+            encoding="utf-8-sig"
+        ).strip()
+
+        if not description:
+            raise ValueError("Text file is empty.")
+
+        if title is None:
+            game_title = text_path.stem.replace("_", " ").strip()
+        else:
+            game_title = str(title).strip()
+
+        if not game_title:
+            raise ValueError("Game title cannot be empty.")
+
+        game = {
+            "id": str(game_id),
+            "title": game_title,
             "description": description,
             "short_description": description,
             "genres": [],

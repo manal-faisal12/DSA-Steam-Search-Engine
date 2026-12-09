@@ -19,3 +19,8 @@ data/test/dynamic/
 
 data/benchmark_test_index/
 data/dynamic_benchmark_test_index/
+# Generated full index files
+data/full_index/
+data/full_index.zip
+
+data/concurrency_*/

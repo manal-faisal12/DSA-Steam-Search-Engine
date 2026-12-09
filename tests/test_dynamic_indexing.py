@@ -91,3 +91,43 @@ def test_json_file_with_utf8_bom(temporary_index, tmp_path):
 
     assert len(results) > 0
     assert results[0]["title"] == "BOM Testing Galaxy"
+
+def test_add_text_file_and_search(temporary_index, tmp_path):
+    indexer = DynamicIndexer(index_dir=temporary_index)
+
+    text_file = tmp_path / "Nebula_Quest.txt"
+
+    text_file.write_text(
+        "Explore distant galaxies and discover mysterious planets "
+        "while fighting dangerous space creatures.",
+        encoding="utf-8"
+    )
+
+    new_doc_id = indexer.add_text_file(
+        text_path=text_file,
+        game_id="nebula-text-001"
+    )
+
+    assert isinstance(new_doc_id, int)
+
+    search_engine = GameSearchIndex(index_dir=temporary_index)
+
+    results = search_engine.search("mysterious planets")
+
+    assert len(results) > 0
+    assert results[0]["id"] == "nebula-text-001"
+    assert results[0]["title"] == "Nebula Quest"
+
+
+def test_add_empty_text_file_is_rejected(temporary_index, tmp_path):
+    indexer = DynamicIndexer(index_dir=temporary_index)
+
+    text_file = tmp_path / "empty_game.txt"
+    text_file.write_text("", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="empty"):
+        indexer.add_text_file(
+            text_path=text_file,
+            game_id="empty-001"
+        )
+
