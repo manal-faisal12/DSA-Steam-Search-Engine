@@ -13,6 +13,8 @@ Creates:
 
 import argparse
 import json
+import os
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -61,12 +63,7 @@ def get_searchable_text(game):
 
 
 def write_barrel(barrel_dir, barrel_number, term_postings):
-    """
-    Write one JSONL barrel and its byte-offset table.
-
-    Each line contains one term ID and its postings.
-    Offsets are measured in bytes, not characters.
-    """
+    """Write a barrel and its offset table using atomic file replacement."""
     barrel_dir = Path(barrel_dir)
     barrel_dir.mkdir(parents=True, exist_ok=True)
 
@@ -75,27 +72,43 @@ def write_barrel(barrel_dir, barrel_number, term_postings):
 
     offsets = {}
 
-    with open(barrel_path, "wb") as file:
-        for term_id in sorted(term_postings, key=int):
-            offsets[str(term_id)] = file.tell()
+    barrel_fd, barrel_temp = tempfile.mkstemp(dir=str(barrel_dir), suffix=".tmp")
+    offset_fd, offset_temp = tempfile.mkstemp(dir=str(barrel_dir), suffix=".tmp")
 
-            record = {
-                "term_id": int(term_id),
-                "postings": term_postings[term_id],
-            }
+    try:
+        with os.fdopen(barrel_fd, "wb") as file:
+            for term_id in sorted(term_postings, key=int):
+                offsets[str(term_id)] = file.tell()
+                record = {
+                    "term_id": int(term_id),
+                    "postings": term_postings[term_id],
+                }
+                line = (
+                    json.dumps(
+                        record,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ).encode("utf-8") + b"\n"
+                )
+                file.write(line)
 
-            line = (
-                json.dumps(
-                    record,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ).encode("utf-8") + b"\n"
-            )
+            file.flush()
+            os.fsync(file.fileno())
 
-            file.write(line)
+        with os.fdopen(offset_fd, "w", encoding="utf-8") as file:
+            json.dump(offsets, file, indent=4)
+            file.flush()
+            os.fsync(file.fileno())
 
-    with open(offset_path, "w", encoding="utf-8") as file:
-        json.dump(offsets, file, indent=4)
+        os.replace(barrel_temp, barrel_path)
+        os.replace(offset_temp, offset_path)
+
+    except Exception:
+        for temp_path in (barrel_temp, offset_temp):
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+        raise
+
 
 
 def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):

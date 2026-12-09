@@ -4,10 +4,12 @@ Dynamic Indexer for Steam Game Search Engine.
 
 Adds new games to an existing file-based index.
 Updates JSONL barrel files and their byte-offset tables.
+Uses atomic append operations for efficient concurrent indexing.
 """
 
 import json
 import os
+import shutil
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -60,9 +62,47 @@ def atomic_write_jsonl(path, records):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as file:
             for record in records:
-                file.write(
+                file.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+        os.replace(temp_name, path)
+
+    except Exception:
+        if os.path.exists(temp_name):
+            os.remove(temp_name)
+        raise
+
+
+def atomic_append_jsonl(path, record):
+    """
+    Create a replacement JSONL file by copying the old file
+    and appending one record.
+
+    The original file is never modified in place. This is
+    important when index versions share files through hard links.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    fd, temp_name = tempfile.mkstemp(
+        dir=str(path.parent),
+        suffix=".tmp",
+    )
+
+    try:
+        with os.fdopen(fd, "wb") as destination:
+            if path.exists():
+                with open(path, "rb") as source:
+                    shutil.copyfileobj(
+                        source,
+                        destination,
+                        length=1024 * 1024,
+                    )
+
+            destination.write(
+                (
                     json.dumps(record, ensure_ascii=False) + "\n"
-                )
+                ).encode("utf-8")
+            )
 
         os.replace(temp_name, path)
 
@@ -108,12 +148,23 @@ class DynamicIndexer:
 
         return term_postings
 
-    def add_game(self, game):
-        """
-        Add one game dictionary to the existing index.
+    def _check_duplicate_id(self, documents_path, game_id):
+        """Check for an existing game ID without loading all documents."""
+        with open(documents_path, "r", encoding="utf-8") as file:
+            for line in file:
+                if not line.strip():
+                    continue
 
-        Returns the new internal document ID.
-        """
+                record = json.loads(line)
+                existing_game = record.get("game", {})
+
+                if str(existing_game.get("id")) == str(game_id):
+                    raise ValueError(
+                        f"Game ID {game_id} already exists."
+                    )
+
+    def add_game(self, game):
+        """Add one game dictionary to the existing index."""
 
         if not isinstance(game, dict):
             raise TypeError("Game must be a dictionary.")
@@ -133,33 +184,11 @@ class DynamicIndexer:
         with open(stats_path, encoding="utf-8") as file:
             stats = json.load(file)
 
-        with open(documents_path, encoding="utf-8") as file:
-            documents = [
-                json.loads(line)
-                for line in file
-                if line.strip()
-            ]
+        # Check duplicates one document at a time.
+        self._check_duplicate_id(documents_path, game["id"])
 
-        with open(forward_path, encoding="utf-8") as file:
-            forward_records = [
-                json.loads(line)
-                for line in file
-                if line.strip()
-            ]
-
-        with open(lengths_path, encoding="utf-8") as file:
-            document_lengths = json.load(file)
-
-        # Reject duplicate external game IDs.
-        for record in documents:
-            existing_game = record.get("game", {})
-
-            if str(existing_game.get("id")) == str(game["id"]):
-                raise ValueError(
-                    f"Game ID {game['id']} already exists."
-                )
-
-        doc_id = stats["num_docs"]
+        old_num_docs = stats["num_docs"]
+        doc_id = old_num_docs
 
         words = tokenize(
             get_searchable_text(game),
@@ -210,7 +239,8 @@ class DynamicIndexer:
             term_key = str(term_id)
 
             postings = updated_barrels[barrel_number].setdefault(
-                term_key, []
+                term_key,
+                [],
             )
 
             postings.append([doc_id, frequency])
@@ -223,38 +253,48 @@ class DynamicIndexer:
                 term_postings,
             )
 
-        forward_records.append({
-            "doc_id": doc_id,
-            "terms": forward_terms,
-        })
+        # Append the new records using atomic replacement.
+        atomic_append_jsonl(
+            forward_path,
+            {
+                "doc_id": doc_id,
+                "terms": forward_terms,
+            },
+        )
 
-        documents.append({
-            "doc_id": doc_id,
-            "game": game,
-        })
+        atomic_append_jsonl(
+            documents_path,
+            {
+                "doc_id": doc_id,
+                "game": game,
+            },
+        )
+
+        # Document lengths are a relatively small JSON array.
+        with open(lengths_path, "r", encoding="utf-8") as file:
+            document_lengths = json.load(file)
 
         document_lengths.append(len(words))
 
-        stats["num_docs"] = len(documents)
+        stats["num_docs"] = old_num_docs + 1
         stats["num_terms"] = len(lexicon)
 
-        stats["avg_doc_len"] = (
-            sum(document_lengths) / len(document_lengths)
+        # Update the average without summing all previous lengths.
+        old_total_length = (
+            stats["avg_doc_len"] * old_num_docs
         )
+
+        stats["avg_doc_len"] = (
+            old_total_length + len(words)
+        ) / stats["num_docs"]
 
         stats["num_barrels"] = len(
             list(self.barrel_dir.glob("barrel_*.jsonl"))
         )
 
-        # Save updated collection data.
+        # Save updated metadata.
         atomic_write_json(lexicon_path, lexicon)
-
-        atomic_write_jsonl(documents_path, documents)
-
-        atomic_write_jsonl(forward_path, forward_records)
-
         atomic_write_json(lengths_path, document_lengths)
-
         atomic_write_json(stats_path, stats)
 
         return doc_id
@@ -267,7 +307,6 @@ class DynamicIndexer:
             game = json.load(file)
 
         return self.add_game(game)
-
 
     def add_text(self, title, description, game_id):
         """Add plain-text content as a searchable game record."""

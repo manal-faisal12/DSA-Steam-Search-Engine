@@ -1,4 +1,4 @@
-﻿import threading
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import backend.indexer.concurrent_index_manager as manager_module
@@ -12,23 +12,23 @@ def test_search_runs_during_background_update_and_survives_restart(
 ):
     manager = ConcurrentIndexManager(temporary_index)
 
-    copy_started = threading.Event()
-    allow_copy = threading.Event()
+    clone_started = threading.Event()
+    allow_clone = threading.Event()
 
-    original_copytree = manager_module.shutil.copytree
+    original_clone = manager_module._clone_index_snapshot
 
-    def delayed_copytree(*args, **kwargs):
-        copy_started.set()
+    def delayed_clone(*args, **kwargs):
+        clone_started.set()
 
-        if not allow_copy.wait(timeout=15):
-            raise TimeoutError("Test did not release the background copy.")
+        if not allow_clone.wait(timeout=15):
+            raise TimeoutError("Test did not release the background snapshot.")
 
-        return original_copytree(*args, **kwargs)
+        return original_clone(*args, **kwargs)
 
     monkeypatch.setattr(
-        manager_module.shutil,
-        "copytree",
-        delayed_copytree
+        manager_module,
+        "_clone_index_snapshot",
+        delayed_clone
     )
 
     game = {
@@ -49,9 +49,9 @@ def test_search_runs_during_background_update_and_survives_restart(
         update_future = manager.add_game_async(game)
 
         # Wait until the background worker begins preparing the new version.
-        assert copy_started.wait(timeout=10)
+        assert clone_started.wait(timeout=10)
 
-        # Run a search on a separate thread while the update is paused.
+        # Search the old active index while the snapshot is paused.
         with ThreadPoolExecutor(max_workers=1) as executor:
             search_future = executor.submit(
                 manager.search,
@@ -64,7 +64,7 @@ def test_search_runs_during_background_update_and_survives_restart(
         assert old_results[0]["title"] == "Guardians of Orion (Phase 2)"
 
         # Allow the background update to finish.
-        allow_copy.set()
+        allow_clone.set()
 
         update_result = update_future.result(timeout=60)
 
@@ -76,7 +76,7 @@ def test_search_runs_during_background_update_and_survives_restart(
         assert new_results[0]["title"] == "Concurrent Galaxy Explorer"
 
     finally:
-        allow_copy.set()
+        allow_clone.set()
         manager.close()
 
     # Reopen the manager to verify that the latest version persists.

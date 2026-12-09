@@ -1,4 +1,4 @@
-﻿import copy
+import copy
 import json
 import os
 import shutil
@@ -10,6 +10,38 @@ from pathlib import Path
 
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
+
+
+def _clone_index_snapshot(source_path, target_path):
+    """
+    Create a new index snapshot using hard links where possible.
+    Fall back to copying individual files if hard links fail.
+
+    Files modified later must be replaced atomically, not edited
+    in place, so the previous index version remains unchanged.
+    """
+    source_path = Path(source_path).resolve()
+    target_path = Path(target_path).resolve()
+
+    target_path.mkdir(parents=True, exist_ok=False)
+
+    for current_root, directories, filenames in os.walk(source_path):
+        current_root = Path(current_root)
+        relative_path = current_root.relative_to(source_path)
+        destination_dir = target_path / relative_path
+        destination_dir.mkdir(parents=True, exist_ok=True)
+
+        for directory in directories:
+            (destination_dir / directory).mkdir(exist_ok=True)
+
+        for filename in filenames:
+            source_file = current_root / filename
+            target_file = destination_dir / filename
+
+            try:
+                os.link(source_file, target_file)
+            except OSError:
+                shutil.copy2(source_file, target_file)
 
 
 class ConcurrentIndexManager:
@@ -142,7 +174,8 @@ class ConcurrentIndexManager:
         target_path = self.versions_dir / version_name
 
         try:
-            shutil.copytree(source_path, target_path)
+            # Share unchanged files rather than copying the whole index.
+            _clone_index_snapshot(source_path, target_path)
 
             indexer = DynamicIndexer(target_path)
             doc_id = indexer.add_game(game)
