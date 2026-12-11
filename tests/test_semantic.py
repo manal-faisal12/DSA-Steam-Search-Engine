@@ -94,3 +94,14 @@ def test_common_words_are_never_expanded(paths):
     index_dir, glove = paths
     expander = GloVeExpander({"the": 1, "zombie": 2, "undead": 3}, glove)
     assert build_groups(["the", "zombie"], expander)[0] == {"the": 1.0}
+
+
+def test_subset_file_keeps_only_the_words_of_the_games(tmp_path):
+    from backend.indexer.build_glove_subset import build_subset
+    games = tmp_path / "g.jsonl"
+    games.write_text(json.dumps(GAMES[0]) + "\n", encoding="utf-8")
+    full = tmp_path / "full.txt"
+    full.write_text("zombie 1.0001 0.1\nfarm 0.0 1.0\nthe 0.5 0.5\n", encoding="utf-8")
+    out = tmp_path / "subset.txt"
+    assert build_subset(games, full, out) == 1  # zombie only: 'farm' is not in the game, 'the' is a common word
+    assert out.read_text(encoding="utf-8").split() == ["zombie", "1.000", "0.100"]
