@@ -11,6 +11,8 @@ from backend.tokenizer.tokenizer import STOPWORDS
 
 ROOT = Path(__file__).resolve().parents[2]
 GLOVE_PATH = ROOT / "data" / "glove" / "glove.6B.100d.txt"
+# A small file with only the words of the deployed games; it is committed so the hosted site can use GloVe too.
+SUBSET_PATH = ROOT / "data" / "test" / "glove_subset.txt"
 
 
 class GloVeExpander:

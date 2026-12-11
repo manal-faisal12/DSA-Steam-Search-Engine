@@ -47,6 +47,8 @@ class ExplainInfo(BaseModel):
     tokenize_ms: float = 0.0
     rank_ms: float = 0.0
     fetch_ms: float = 0.0
+    boosted: bool = True
+    semantic: dict | None = None
 
 
 class GameResult(BaseModel):
@@ -57,6 +59,7 @@ class GameResult(BaseModel):
     price: float
     genres: list[str]
     score: float = 0.0
+    match: str = "exact"  # "similar" for games found through GloVe neighbours
     breakdown: ScoreBreakdown | None = None
 
     @field_validator("price", mode="before")

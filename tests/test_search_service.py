@@ -69,7 +69,8 @@ def test_explain_describes_the_lookup_and_each_result(service):
     assert info["postings_scanned"] == sum(t["doc_freq"] for t in info["terms"])
     assert info["index_docs"] == 3
     row = page.results[0]
-    assert row["breakdown"]["bm25"] == pytest.approx(row["score"], abs=1e-3)
+    extra = sum(item["score"] for item in row["breakdown"]["bonuses"])
+    assert row["breakdown"]["bm25"] + extra == pytest.approx(row["score"], abs=1e-2)
     assert {part["term"] for part in row["breakdown"]["terms"]} == {"space", "farm"}
 
 

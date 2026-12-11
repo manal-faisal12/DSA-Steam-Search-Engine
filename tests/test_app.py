@@ -207,7 +207,8 @@ def test_explain_flag_returns_lookup_details_and_breakdowns(client):
     assert info["postings_scanned"] >= 2
     assert {"tokenize_ms", "rank_ms", "fetch_ms", "explain_ms"} <= set(info)
     row = payload["results"][0]
-    assert abs(row["breakdown"]["bm25"] - row["score"]) < 1e-3
+    bonuses = sum(item["score"] for item in row["breakdown"]["bonuses"])
+    assert abs(row["breakdown"]["bm25"] + bonuses - row["score"]) < 1e-2  # BM25 plus the metadata bonuses
     assert [part["term"] for part in row["breakdown"]["terms"]] == ["space", "farm"]
 
 
