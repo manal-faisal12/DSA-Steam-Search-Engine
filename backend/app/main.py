@@ -58,10 +58,13 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
         year_from: int | None = Query(default=None, ge=1970, le=2100),
         year_to: int | None = Query(default=None, ge=1970, le=2100),
         explain: bool = Query(default=False),
+        boost: bool = Query(default=True),
+        semantic: bool = Query(default=True),
     ) -> SearchResponse:
         filters = SearchFilters(genre or None, min_price, max_price, year_from, year_to)
         try:
-            page = service.search(query, limit=limit, offset=offset, filters=filters, explain=explain)
+            page = service.search(query, limit=limit, offset=offset, filters=filters, explain=explain,
+                                 boost=boost, semantic=semantic)
         except IndexUnavailableError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         return SearchResponse(
