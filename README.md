@@ -43,6 +43,24 @@ BM25 gives a word that appears in almost every game almost no weight. The index 
 without common words keeps working. Rebuild the index to get the new behaviour:
 `python -m backend.indexer.index_builder --data data/processed/games.jsonl`.
 
+### Ranking
+BM25 scores the words in a game's text. The top 1,000 matches are then re-ranked with four facts about the game
+itself (`backend/search/ranking.py`): the share of query words in its **title**, in its **tags and genres**, how many
+people **reviewed** it (log scale) and how **recent** it is. The final score is
+`bm25 × (1 + 0.50·title + 0.20·tags + 0.15·popularity + 0.05·recency)`, each signal between 0 and 1, so metadata can lift a
+score by at most 90% and a weak text match never beats a much better one. Add `&boost=false` to a search to see plain
+BM25. The "Why this result?" section lists each bonus.
+
+### Semantic search
+Each query word becomes a group: the word plus its 3 nearest neighbours in GloVe space, found with our own cosine
+similarity (`backend/search/glove.py`, `semantic.py`). A game matches if it has at least one word of every group, so
+`zombie` also finds games that say `undead`. Exact matches always come first; when a search has fewer than 20 of them,
+similar matches are added after them, marked **Similar match**, and a similar word counts for at most half a typed word.
+Turn it off with `&semantic=false`. The vectors are read on a second thread when the server starts, so searching works
+immediately. Get the vectors with `python -m backend.indexer.download_glove`; without them the engine keeps working with keywords only.
+For a small host, `python -m backend.indexer.build_glove_subset` writes `data/test/glove_subset.txt`, which keeps only the
+words of the deployed games (commit it).
+
 ### Under the hood and score breakdown
 Tick **Show how the search works** under the filters to see what the engine did for the current search: the
 term ID, barrel file and byte offset of every query word, how many games contain it (its IDF), how many postings were
@@ -95,6 +113,7 @@ Run the tests with `python -m pytest`. Check speed and memory with `python -m ba
 |---|---|---|---|
 | `STEAM_INDEX_DIR` | backend | `data/index` | Folder holding the index files |
 | `CORS_ORIGINS` | backend | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated frontend addresses allowed to call the API |
+| `STEAM_GLOVE_PATH` | backend | `data/glove/glove.6B.100d.txt` | GloVe vectors file (the small subset file is used if it exists) |
 | `VITE_API_BASE_URL` | frontend | `http://localhost:8000` | Address of the API |
 
 ## API
@@ -103,6 +122,7 @@ Run the tests with `python -m pytest`. Check speed and memory with `python -m ba
 |---|---|
 | `GET /search?query=space strategy&limit=10&offset=0` | Ranked games, `total` matches, `took_ms` |
 | `...&genre=Strategy&min_price=0&max_price=10&year_from=2015&year_to=2024` | Same search with filters |
+| `...&boost=false` / `...&semantic=false` | Plain BM25 / no similar-word matches |
 | `...&explain=true` | Same search plus lookup details and a score breakdown for each result |
 | `GET /suggest?q=star` | Up to 5 suggestions, each marked `game` or `tag` |
 | `POST /games` with `{"games":[{"title":"…","description":"…"}]}` | `202` and a job id |

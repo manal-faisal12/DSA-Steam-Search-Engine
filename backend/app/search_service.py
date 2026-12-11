@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
 from backend.search.bm25 import idf
-from backend.search.glove import GLOVE_PATH, GloVeExpander
+from backend.search.glove import GLOVE_PATH, SUBSET_PATH, GloVeExpander
 from backend.search.ranking import Signals, explain_bonuses, rerank, signals_from_game
 from backend.search.semantic import FILL_BELOW, build_groups, similar_matches
 from backend.search.spell import SpellChecker
@@ -142,8 +142,8 @@ def _to_float(value: Any) -> float:
 
 
 def _find_glove(index_dir: Path, given: Path | None) -> Path | None:
-    """Where the GloVe vectors are: an explicit path, STEAM_GLOVE_PATH, a small file next to the index, or the full download."""
-    candidates = [given, os.environ.get("STEAM_GLOVE_PATH"), Path(index_dir) / "glove_subset.txt", GLOVE_PATH]
+    """Where the GloVe vectors are: an explicit path, STEAM_GLOVE_PATH, a small subset file, or the full download."""
+    candidates = [given, os.environ.get("STEAM_GLOVE_PATH"), Path(index_dir) / "glove_subset.txt", SUBSET_PATH, GLOVE_PATH]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
             return Path(candidate)
