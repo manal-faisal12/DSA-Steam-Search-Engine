@@ -56,6 +56,7 @@ export default function ExplainPanel({ explain }) {
           : "Everything came from the cache"}
         {explain.cache_hits > 0 && diskReads > 0 ? `, ${explain.cache_hits} word${explain.cache_hits === 1 ? "" : "s"} from the cache` : ""}.
       </p>
+      <RankingNote explain={explain} />
       <Timeline explain={explain} />
       <div className="table-scroll">
         <table className="explain-table">
@@ -98,5 +99,22 @@ export default function ExplainPanel({ explain }) {
         offset lets us jump straight to that line without reading the rest of the file. Rarer words (higher IDF) count for more.
       </p>
     </section>
+  );
+}
+
+function RankingNote({ explain }) {
+  const semantic = explain.semantic;
+  const similar = semantic ? Object.entries(semantic.similar_words || {}).filter(([, words]) => words.length > 0) : [];
+  return (
+    <p className="explain-summary">
+      Ranking: BM25 {explain.boosted ? "plus bonuses for title match, tags, popularity and recency" : "only (bonuses are off)"}.{" "}
+      {similar.length > 0
+        ? `Related words from GloVe: ${similar.map(([word, words]) => `${word} → ${words.join(", ")}`).join("; ")}.`
+        : semantic && semantic.status === "missing"
+          ? "Similar-word search is off because no GloVe file was found."
+          : semantic && semantic.status === "loading"
+            ? "Similar-word search is still loading its word vectors."
+            : ""}
+    </p>
   );
 }

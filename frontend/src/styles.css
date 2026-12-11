@@ -84,3 +84,5 @@ button.tab.current { color: #fff; border-color: #9fc2e6; }
 .score-details[open] summary { margin-bottom: .6rem; }
 .results > * { min-width: 0; }
 .link-button { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+.similar-badge { margin: 0 0 .25rem; font-size: .85rem; color: var(--muted); font-style: italic; }

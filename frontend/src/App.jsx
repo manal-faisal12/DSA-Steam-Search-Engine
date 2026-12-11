@@ -14,6 +14,7 @@ function GameCard({ game }) {
 
   return (
     <article className="game-card">
+      {game.match === "similar" && <p className="similar-badge">Similar match — uses a related word, not exactly what you typed</p>}
       <h2>{game.title}</h2>
       <p className="game-meta">{metadata.join(" · ")}</p>
       <p>{game.short_description || "No short description available."}</p>
