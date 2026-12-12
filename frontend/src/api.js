@@ -54,3 +54,9 @@ export async function getJob(jobId) {
   if (!response.ok) throw new Error("Could not check indexing progress.");
   return response.json();
 }
+
+export async function fetchSimilar(gameId, signal) {
+  const payload = await getJson(`/games/${encodeURIComponent(gameId)}/similar`, new URLSearchParams({ limit: "10" }), signal,
+    "Similar games are unavailable. Please try again shortly.");
+  return payload;
+}
