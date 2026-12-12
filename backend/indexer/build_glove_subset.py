@@ -1,12 +1,12 @@
 """
 Writes a small GloVe file that holds only the words found in a game file.
 
-    python -m backend.indexer.build_glove_subset                      (uses data/test/games_test.jsonl)
+    python -m backend.indexer.build_glove_subset                      (uses data/deploy/games.jsonl)
     python -m backend.indexer.build_glove_subset --data other.jsonl
 
 The full GloVe file is ~350 MB, too big to ship to a small host.  The deployed site only
 needs the vectors of the words in its own games, so this keeps those and rounds each number
-to 3 decimals.  Output: data/test/glove_subset.txt (commit it, then rebuild the Docker image).
+to 3 decimals.  Output: data/deploy/glove_subset.txt (commit it, then rebuild the Docker image).
 Run `python -m backend.indexer.download_glove` first to get the full file.
 """
 import argparse
@@ -16,7 +16,7 @@ from pathlib import Path
 from backend.search.glove import GLOVE_PATH, SUBSET_PATH
 from backend.tokenizer.tokenizer import STOPWORDS, tokenize
 
-DEFAULT_DATA = Path(__file__).resolve().parents[2] / "data" / "test" / "games_test.jsonl"
+DEFAULT_DATA = Path(__file__).resolve().parents[2] / "data" / "deploy" / "games.jsonl"
 
 
 def collect_words(data_path: Path) -> set[str]:

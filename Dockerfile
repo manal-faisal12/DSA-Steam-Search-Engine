@@ -10,10 +10,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend ./backend
 COPY data/test ./data/test
+COPY data/deploy ./data/deploy
 
-# Use a bigger subset by passing --build-arg DEPLOY_DATA=data/deploy/games.jsonl
-# (and COPY that folder in as well).
-ARG DEPLOY_DATA=data/test/games_test.jsonl
+# data/deploy/games.jsonl is made by: python -m backend.indexer.make_deploy_subset
+# (it also writes data/deploy/glove_subset.txt, which gives the online site similar-word search).
+ARG DEPLOY_DATA=data/deploy/games.jsonl
 RUN python -m backend.indexer.index_builder --data "$DEPLOY_DATA"
 
 # Set CORS_ORIGINS to the public address of the frontend, e.g. https://my-app.vercel.app

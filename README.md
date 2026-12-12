@@ -58,8 +58,8 @@ similarity (`backend/search/glove.py`, `semantic.py`). A game matches if it has 
 similar matches are added after them, marked **Similar match**, and a similar word counts for at most half a typed word.
 Turn it off with `&semantic=false`. The vectors are read on a second thread when the server starts, so searching works
 immediately. Get the vectors with `python -m backend.indexer.download_glove`; without them the engine keeps working with keywords only.
-For a small host, `python -m backend.indexer.build_glove_subset` writes `data/test/glove_subset.txt`, which keeps only the
-words of the deployed games (commit it).
+For the online site, `python -m backend.indexer.make_deploy_subset` picks the most-reviewed games and writes
+`data/deploy/games.jsonl` plus `data/deploy/glove_subset.txt`, which keeps only the vectors of those games' words (commit both).
 
 ### Query operators
 Type `-word` to leave a word out and `OR` (capital letters) between words for either one:
@@ -148,8 +148,8 @@ Run the tests with `python -m pytest`. Check speed and memory with `python -m ba
 The frontend and backend are deployed separately because the backend keeps the index in files and memory.
 
 **Backend (Docker, e.g. Render, Railway or a VM).** The `Dockerfile` builds the index while the image is built.
-By default it uses the 1,000-game test file; to publish a bigger subset, commit it (for example
-`data/deploy/games.jsonl`), copy it into the image and build with `--build-arg DEPLOY_DATA=data/deploy/games.jsonl`.
+It uses `data/deploy/games.jsonl`, made on your computer with `python -m backend.indexer.make_deploy_subset --count 10000`
+(the 10,000 most-reviewed games, plus a small GloVe file for them); commit both files in `data/deploy/`.
 Free hosts have little memory (Render free: 512 MB), so deploy a subset there and show the full dataset locally.
 Set `CORS_ORIGINS` to the frontend's public address. New games added on a host with an ephemeral disk are lost on restart.
 
