@@ -15,7 +15,6 @@ from pathlib import Path
 
 from backend.indexer.index_builder import (
     get_searchable_text,
-    write_barrel,
 )
 from backend.tokenizer.tokenizer import tokenize
 
@@ -24,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 INDEX_DIR = ROOT / "data" / "index"
 
 
-def atomic_write_json(path, data):
+def atomic_write_json(path, data, indent=2):
     """Write JSON safely using a temporary file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +36,8 @@ def atomic_write_json(path, data):
 
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(data, file, ensure_ascii=False, indent=2)
+            json.dump(data, file, ensure_ascii=False, indent=indent,
+                      separators=None if indent else (",", ":"))
 
         os.replace(temp_name, path)
 
@@ -59,29 +59,48 @@ class DynamicIndexer:
                 "Index not found. Build the initial index first."
             )
 
-    def _load_barrel(self, barrel_number):
-        """Load all term postings from one JSONL barrel."""
-        barrel_path = (
-            self.barrel_dir / f"barrel_{barrel_number}.jsonl"
-        )
+    def _read_postings(self, barrel_number, term_id, offsets_cache):
+        """Read the postings of ONE term (by its byte offset) instead of a whole barrel."""
+        if barrel_number not in offsets_cache:
+            offset_path = self.barrel_dir / f"offsets_{barrel_number}.json"
+            if offset_path.exists():
+                with open(offset_path, encoding="utf-8") as file:
+                    offsets_cache[barrel_number] = json.load(file)
+            else:
+                offsets_cache[barrel_number] = {}
 
-        term_postings = {}
+        offset = offsets_cache[barrel_number].get(str(term_id))
+        if offset is None:
+            return []
 
-        if not barrel_path.exists():
-            return term_postings
+        with open(self.barrel_dir / f"barrel_{barrel_number}.jsonl", "rb") as file:
+            file.seek(offset)
+            return json.loads(file.readline())["postings"]
 
-        with open(barrel_path, "r", encoding="utf-8") as file:
-            for line in file:
-                if not line.strip():
-                    continue
+    def _append_terms(self, barrel_number, term_postings, offsets_cache):
+        """Write only the changed terms: append their new lines and point the offset table at them.
 
-                record = json.loads(line)
+        Rewriting whole barrels made every add cost as much as a large part of the index
+        (the common words sit in the first barrels and every game contains them).  Appending
+        touches a few kilobytes per term.  The old lines stay in the file as unused space
+        until the index is rebuilt.  Readers keep working during the update: the barrel only
+        grows, and the offset table is swapped in atomically after the new lines are on disk.
+        """
+        barrel_path = self.barrel_dir / f"barrel_{barrel_number}.jsonl"
+        offset_path = self.barrel_dir / f"offsets_{barrel_number}.json"
+        offsets = offsets_cache.get(barrel_number, {})
 
-                term_postings[str(record["term_id"])] = (
-                    record["postings"]
+        self.barrel_dir.mkdir(parents=True, exist_ok=True)
+        with open(barrel_path, "ab") as file:
+            for term_id in sorted(term_postings, key=int):
+                offsets[str(term_id)] = file.tell()
+                line = json.dumps(
+                    {"term_id": int(term_id), "postings": term_postings[term_id]},
+                    ensure_ascii=False, separators=(",", ":"),
                 )
+                file.write(line.encode("utf-8") + b"\n")
 
-        return term_postings
+        atomic_write_json(offset_path, offsets, indent=None)
 
     def add_game(self, game):
         """
@@ -117,19 +136,22 @@ class DynamicIndexer:
 
         # Stream through documents.jsonl once: reject duplicate external IDs
         # and count the existing documents (the count is the new doc_id).
+        # Only lines that contain the id as text are parsed, which keeps this fast.
         doc_id = 0
+        needle = json.dumps(str(game["id"]), ensure_ascii=False)[1:-1]
 
         with open(documents_path, encoding="utf-8") as file:
             for line in file:
                 if not line.strip():
                     continue
 
-                existing_game = json.loads(line).get("game", {})
+                if needle in line:
+                    existing_game = json.loads(line).get("game", {})
 
-                if str(existing_game.get("id")) == str(game["id"]):
-                    raise ValueError(
-                        f"Game ID {game['id']} already exists."
-                    )
+                    if str(existing_game.get("id")) == str(game["id"]):
+                        raise ValueError(
+                            f"Game ID {game['id']} already exists."
+                        )
 
                 doc_id += 1
 
@@ -167,6 +189,7 @@ class DynamicIndexer:
 
         # Group updates by barrel so each barrel is rewritten once.
         updated_barrels = {}
+        offsets_cache = {}
 
         for word, positions in term_positions.items():
             term_id = int(lexicon[word])
@@ -182,16 +205,14 @@ class DynamicIndexer:
                 (term_id - 1) // stats["terms_per_barrel"]
             )
 
-            if barrel_number not in updated_barrels:
-                updated_barrels[barrel_number] = self._load_barrel(
-                    barrel_number
+            touched = updated_barrels.setdefault(barrel_number, {})
+
+            if str(term_id) not in touched:
+                touched[str(term_id)] = self._read_postings(
+                    barrel_number, term_id, offsets_cache
                 )
 
-            postings = updated_barrels[barrel_number].setdefault(
-                str(term_id), []
-            )
-
-            postings.append([doc_id, frequency])
+            touched[str(term_id)].append([doc_id, frequency])
 
         document_lengths.append(len(words))
 
@@ -231,16 +252,12 @@ class DynamicIndexer:
                 ).encode("utf-8")
             )
 
-        atomic_write_json(offsets_path, doc_offsets)
-        atomic_write_json(lengths_path, document_lengths)
-        atomic_write_json(lexicon_path, lexicon)
+        atomic_write_json(offsets_path, doc_offsets, indent=None)
+        atomic_write_json(lengths_path, document_lengths, indent=None)
+        atomic_write_json(lexicon_path, lexicon, indent=None)
 
         for barrel_number, term_postings in updated_barrels.items():
-            write_barrel(
-                self.barrel_dir,
-                barrel_number,
-                term_postings,
-            )
+            self._append_terms(barrel_number, term_postings, offsets_cache)
 
         atomic_write_json(stats_path, stats)
 
