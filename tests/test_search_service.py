@@ -140,3 +140,13 @@ def test_an_older_index_built_without_stopwords_is_still_queried_without_them(tm
 
 def test_new_indexes_record_that_stopwords_are_kept(service):
     assert service.index.stats["stopwords_removed"] is False
+
+
+def test_results_carry_the_banner_address(tmp_path):
+    from backend.indexer.index_builder import build_index
+    game = {"id": "7", "title": "Banner Game", "description": "a banner test game " * 10, "short_description": "x",
+            "release_year": 2020, "price": 1.0, "genres": [], "tags": [], "header_image": "https://example.com/b.jpg"}
+    data = tmp_path / "g.jsonl"
+    data.write_text(json.dumps(game), encoding="utf-8")
+    build_index(data_path=data, index_dir=tmp_path / "i")
+    assert IndexSearchService(tmp_path / "i").search("banner").results[0]["header_image"] == "https://example.com/b.jpg"

@@ -648,4 +648,5 @@ def _to_result(game: dict[str, Any], score: float, match: str = "exact") -> dict
         "genres": [str(label) for label in _as_list(game.get("genres"))],
         "score": round(float(score), 4),
         "match": match,
+        "header_image": str(game.get("header_image") or ""),
     }
