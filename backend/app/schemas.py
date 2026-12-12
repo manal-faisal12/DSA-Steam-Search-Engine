@@ -47,6 +47,9 @@ class ExplainInfo(BaseModel):
     tokenize_ms: float = 0.0
     rank_ms: float = 0.0
     fetch_ms: float = 0.0
+    boosted: bool = True
+    semantic: dict | None = None
+    operators: dict | None = None  # filled when the query used -word or OR
 
 
 class GameResult(BaseModel):
@@ -57,6 +60,7 @@ class GameResult(BaseModel):
     price: float
     genres: list[str]
     score: float = 0.0
+    match: str = "exact"  # "similar" for games found through GloVe neighbours
     breakdown: ScoreBreakdown | None = None
 
     @field_validator("price", mode="before")
@@ -75,6 +79,16 @@ class SearchResponse(BaseModel):
     engine: str
     explain: ExplainInfo | None = None
     did_you_mean: str | None = None
+
+
+class SimilarResponse(BaseModel):
+    """Games that read like one given game (the "more like this" feature)."""
+
+    game_id: str
+    title: str
+    shared_words: list[str]
+    results: list[GameResult]
+    took_ms: float = Field(ge=0)
 
 
 class HealthResponse(BaseModel):

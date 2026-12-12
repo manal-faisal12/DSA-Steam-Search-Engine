@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PAGE_SIZE, searchGames } from "./api";
+import { PAGE_SIZE, fetchSimilar, searchGames } from "./api";
 import Filters, { EMPTY_FILTERS, toApiFilters } from "./Filters";
 import AddContent from "./AddContent";
 import ExplainPanel from "./ExplainPanel";
 import ScoreDetails from "./ScoreDetails";
 import SearchBox from "./SearchBox";
 
-function GameCard({ game }) {
+function GameCard({ game, onFindSimilar }) {
   const metadata = [
     game.release_year ? String(game.release_year) : null,
     game.price === 0 ? "Free to play" : `$${game.price.toFixed(2)}`,
@@ -14,10 +14,14 @@ function GameCard({ game }) {
 
   return (
     <article className="game-card">
+      {game.match === "similar" && <p className="similar-badge">Similar match — uses a related word, not exactly what you typed</p>}
       <h2>{game.title}</h2>
       <p className="game-meta">{metadata.join(" · ")}</p>
       <p>{game.short_description || "No short description available."}</p>
       {game.genres.length > 0 && <p className="tags">{game.genres.join(" · ")}</p>}
+      {onFindSimilar && (
+        <button type="button" className="link-button" onClick={() => onFindSimilar(game)}>Find similar games</button>
+      )}
       <ScoreDetails breakdown={game.breakdown} />
     </article>
   );
@@ -69,6 +73,7 @@ export default function App() {
   const [search, setSearch] = useState({ status: "idle", results: [], total: 0, tookMs: 0, explain: null, message: "" });
   const [view, setView] = useState("search");
   const [showInternals, setShowInternals] = useState(readStoredFlag);
+  const [similar, setSimilar] = useState(null); // { game, status, results, words, message } while "more like this" is open
   const resultsRef = useRef(null);
 
   useEffect(() => {
@@ -97,6 +102,14 @@ export default function App() {
     setPage(1);
     setSubmitted(trimmed);
   }, []);
+
+  function openSimilar(game) {
+    setSimilar({ game, status: "loading", results: [], words: [], message: "" });
+    fetchSimilar(game.id)
+      .then((payload) => setSimilar({ game, status: "done", results: payload.results, words: payload.shared_words, message: "" }))
+      .catch((error) => setSimilar({ game, status: "error", results: [], words: [], message: error.message }));
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   function acceptSuggestion(text) {
     setQuery(text);
@@ -140,13 +153,29 @@ export default function App() {
           <p>Search tens of thousands of Steam games by title, description, genre or tag.</p>
           <SearchBox value={query} onChange={setQuery} onSubmit={handleSubmit} busy={loading} />
           <Filters filters={filters} onChange={changeFilters} />
+          <p className="hint search-tip">Tip: put <code>-</code> before a word to leave it out (<code>zombie -survival</code>) and <code>OR</code> between words for either (<code>farm OR garden</code>).</p>
           <label className="internals-toggle">
             <input type="checkbox" checked={showInternals} onChange={toggleInternals} />
             Show how the search works
           </label>
         </section>
 
-        <section className="results" ref={resultsRef} aria-live="polite" aria-busy={loading}>
+        {similar && (
+          <section className="results" aria-live="polite" aria-label={`Games like ${similar.game.title}`}>
+            <p className="summary">
+              <button type="button" className="secondary" onClick={() => setSimilar(null)}>Back to results</button>{" "}
+              Games like <strong>{similar.game.title}</strong>
+            </p>
+            {similar.status === "loading" && <p>Finding similar games…</p>}
+            {similar.status === "error" && <p className="error" role="alert">{similar.message}</p>}
+            {similar.status === "done" && similar.words.length > 0 && (
+              <p className="hint">Matched on the strongest words of this game: {similar.words.join(", ")}.</p>
+            )}
+            {similar.status === "done" && similar.results.length === 0 && <p>No similar games were found.</p>}
+            {similar.results.map((game) => <GameCard game={game} key={game.id} />)}
+          </section>
+        )}
+        <section className="results" ref={resultsRef} aria-live="polite" aria-busy={loading} hidden={Boolean(similar)}>
           {search.status === "idle" && <p className="hint">Results will appear here after you search.</p>}
           {loading && search.results.length === 0 && <p>Searching the catalogue…</p>}
           {search.status === "error" && <p className="error" role="alert">{search.message}</p>}
@@ -172,7 +201,7 @@ export default function App() {
               {search.total.toLocaleString()} result{search.total === 1 ? "" : "s"} in {Math.round(search.tookMs)} ms
             </p>
           )}
-          {search.results.map((game) => <GameCard game={game} key={game.id} />)}
+          {search.results.map((game) => <GameCard game={game} key={game.id} onFindSimilar={openSimilar} />)}
           <Pagination page={page} total={search.total} onPage={changePage} />
         </section>
         </>)}

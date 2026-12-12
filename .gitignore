@@ -18,4 +18,5 @@ data/index/
 data/test/dynamic/
 
 # GloVe vectors (~350 MB)
-data/glove/frontend/dist/
+data/glove/
+frontend/dist/

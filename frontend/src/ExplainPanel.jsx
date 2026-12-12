@@ -49,13 +49,14 @@ export default function ExplainPanel({ explain }) {
         Looked up <strong>{terms.length}</strong> word{terms.length === 1 ? "" : "s"} in the lexicon, scanned{" "}
         <strong>{explain.postings_scanned.toLocaleString()}</strong> postings out of{" "}
         <strong>{explain.index_docs.toLocaleString()}</strong> games, and kept the{" "}
-        <strong>{explain.matches.toLocaleString()}</strong> that contain every word
+        <strong>{explain.matches.toLocaleString()}</strong> {explain.operators ? "that match your query" : "that contain every word"}
         {explain.filters_applied ? " and pass your filters" : ""}.{" "}
         {diskReads > 0
           ? `Read ${diskReads} barrel file${diskReads === 1 ? "" : "s"} from disk`
           : "Everything came from the cache"}
         {explain.cache_hits > 0 && diskReads > 0 ? `, ${explain.cache_hits} word${explain.cache_hits === 1 ? "" : "s"} from the cache` : ""}.
       </p>
+      <RankingNote explain={explain} />
       <Timeline explain={explain} />
       <div className="table-scroll">
         <table className="explain-table">
@@ -98,5 +99,26 @@ export default function ExplainPanel({ explain }) {
         offset lets us jump straight to that line without reading the rest of the file. Rarer words (higher IDF) count for more.
       </p>
     </section>
+  );
+}
+
+function RankingNote({ explain }) {
+  const semantic = explain.semantic;
+  const similar = semantic ? Object.entries(semantic.similar_words || {}).filter(([, words]) => words.length > 0) : [];
+  const operators = explain.operators;
+  return (
+    <p className="explain-summary">
+      {operators
+        ? `Query operators: all of [${operators.required.join(", ")}]${operators.any_of.map((group) => ` and one of [${group.join(", ")}]`).join("")}${operators.excluded.length ? `, none of [${operators.excluded.join(", ")}]` : ""}. `
+        : ""}
+      Ranking: BM25 {explain.boosted ? "plus bonuses for title match, tags, popularity and recency" : "only (bonuses are off)"}.{" "}
+      {similar.length > 0
+        ? `Related words from GloVe: ${similar.map(([word, words]) => `${word} → ${words.join(", ")}`).join("; ")}.`
+        : semantic && semantic.status === "missing"
+          ? "Similar-word search is off because no GloVe file was found."
+          : semantic && semantic.status === "loading"
+            ? "Similar-word search is still loading its word vectors."
+            : ""}
+    </p>
   );
 }
