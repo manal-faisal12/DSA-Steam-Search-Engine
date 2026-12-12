@@ -231,3 +231,16 @@ def test_search_without_typo_has_no_suggestion(client):
 def test_suggestion_is_not_repeated_on_later_pages(client):
     payload = client.get("/search", params={"query": "spase", "offset": 10}).json()
     assert payload["did_you_mean"] is None
+
+
+def test_warm_up_loads_the_index_in_the_background(tmp_path):
+    import time
+    data = tmp_path / "games.jsonl"
+    data.write_text("\n".join(json.dumps(game) for game in GAMES), encoding="utf-8")
+    build_index(data_path=data, index_dir=tmp_path / "index")
+    service = create_app(tmp_path / "index", warm_up=True).state.search_service
+    for _ in range(100):
+        if service.loaded:
+            break
+        time.sleep(0.05)
+    assert service.loaded
