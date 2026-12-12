@@ -7,6 +7,7 @@ filters and slices out one page of results.
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import threading
@@ -85,7 +86,52 @@ class _Snapshot:
     signals: list[Signals | None]  # title, tags, popularity and year of every game, for ranking
     max_popularity: float = 0.0
     ids: dict[str, int] = field(default_factory=dict)  # game id -> doc id, for more-like-this
+    added: list[dict[str, Any]] = field(default_factory=list)  # games added since the trie was built
+    added_trie: AutocompleteTrie | None = None  # small trie of those games, so their titles autocomplete at once
     spell: SpellChecker | None = None  # built the first time a search finds nothing
+
+
+def _slim(game: dict[str, Any]) -> dict[str, Any]:
+    """The few fields the autocomplete trie needs."""
+    return {
+        "title": game.get("title"), "tags": game.get("tags"),
+        "genres": [str(label) for label in _as_list(game.get("genres"))],
+        "positive": game.get("positive", 0), "negative": game.get("negative", 0),
+    }
+
+
+def _extend_snapshot(old: _Snapshot, index_dir: Path) -> _Snapshot:
+    """A new snapshot that reuses everything from `old` and reads only the games added since.
+
+    Rebuilding the whole snapshot reads every document again (about 10 s for 80,000 games and
+    it slows the searches running at the same moment).  Here only the new games are read, by
+    byte offset.  The old snapshot is never changed, so searches running on it stay consistent.
+    """
+    index = GameSearchIndex(index_dir)
+    known, total = len(old.meta), len(index.doc_offsets)
+    if total < known:  # the index was rebuilt behind our back: start again
+        return _load_snapshot(index_dir)
+    meta = old.meta + [None] * (total - known)
+    signals = old.signals + [None] * (total - known)
+    ids = dict(old.ids)
+    max_popularity = old.max_popularity
+    added = list(old.added)
+    for doc_id in range(known, total):
+        game = index.get_document(doc_id)["game"]
+        ids[str(game.get("id"))] = doc_id
+        year = game.get("release_year")
+        meta[doc_id] = DocMeta(
+            year if isinstance(year, int) else None,
+            _to_float(game.get("price")),
+            frozenset(str(label).casefold() for label in _as_list(game.get("genres"))),
+        )
+        signals[doc_id] = signals_from_game(game)
+        max_popularity = max(max_popularity, signals[doc_id].popularity)
+        added.append(_slim(game))
+    return _Snapshot(
+        index=index, trie=old.trie, meta=meta, signals=signals, max_popularity=max_popularity, ids=ids,
+        added=added, added_trie=build_trie(added) if added else None,
+    )
 
 
 def _load_snapshot(index_dir: Path) -> _Snapshot:
@@ -145,6 +191,21 @@ def _to_float(value: Any) -> float:
         return max(float(value), 0.0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _settle_memory(first_load: bool = True) -> None:
+    """Stop Python's garbage collector from re-scanning the big, long-lived index objects.
+
+    The snapshot holds millions of small objects.  Without this, a search that creates many
+    temporary objects (such as "the", which matches nearly every game) can trigger a full
+    garbage-collection pass over all of them and take ~0.5 s extra.  Freezing moves them
+    out of the collector's sight; they are still freed normally when a snapshot is replaced.
+    The full collection runs only at start-up; doing it during a reload would pause every
+    search for a second, which the handout forbids ("index updates must not block search").
+    """
+    if first_load:
+        gc.collect()
+    gc.freeze()
 
 
 def _find_glove(index_dir: Path, given: Path | None) -> Path | None:
@@ -260,6 +321,7 @@ class IndexSearchService:
                             "Run: python -m backend.indexer.index_builder"
                         )
                     self._snapshot = _load_snapshot(self.index_dir)
+                    _settle_memory()
                     self._start_glove(self._snapshot)
         return self._snapshot
 
@@ -307,9 +369,11 @@ class IndexSearchService:
         """
         if self._snapshot is None:
             return
-        fresh = _load_snapshot(self.index_dir)
+        fresh = _extend_snapshot(self._snapshot, self.index_dir)
         with self._lock:
             self._snapshot = fresh
+        del fresh
+        _settle_memory(first_load=False)
 
     # ---- adding new content -------------------------------------------
     def submit_games(self, games: list[dict[str, Any]]) -> str:
@@ -375,7 +439,12 @@ class IndexSearchService:
 
     # ---- querying ------------------------------------------------------
     def suggest(self, prefix: str, limit: int = 5) -> list[dict[str, str]]:
-        return self.trie.suggest(prefix, limit)
+        snapshot = self.snapshot
+        found = snapshot.trie.suggest(prefix, limit)
+        if snapshot.added_trie is not None and len(found) < limit:  # titles of games added after start-up
+            known = {item["text"] for item in found}
+            found += [item for item in snapshot.added_trie.suggest(prefix, limit) if item["text"] not in known]
+        return found[:limit]
 
     def search(
         self,
@@ -445,6 +514,8 @@ class IndexSearchService:
         if explain:
             details = _explain_summary(index, terms, was_cached, len(ranked), filters)
             details["boosted"] = boost
+            if expander is not None and not groups:  # similar words are shown even when there were enough exact matches
+                groups = build_groups(terms, expander)
             details["semantic"] = {
                 "status": self.glove_status if semantic else "off",
                 "similar_words": {
