@@ -49,6 +49,7 @@ class ExplainInfo(BaseModel):
     fetch_ms: float = 0.0
     boosted: bool = True
     semantic: dict | None = None
+    operators: dict | None = None  # filled when the query used -word or OR
 
 
 class GameResult(BaseModel):
@@ -78,6 +79,16 @@ class SearchResponse(BaseModel):
     engine: str
     explain: ExplainInfo | None = None
     did_you_mean: str | None = None
+
+
+class SimilarResponse(BaseModel):
+    """Games that read like one given game (the "more like this" feature)."""
+
+    game_id: str
+    title: str
+    shared_words: list[str]
+    results: list[GameResult]
+    took_ms: float = Field(ge=0)
 
 
 class HealthResponse(BaseModel):
