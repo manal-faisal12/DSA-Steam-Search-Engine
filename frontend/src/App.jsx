@@ -3,6 +3,7 @@ import { PAGE_SIZE, fetchSimilar, searchGames } from "./api";
 import Filters, { EMPTY_FILTERS, toApiFilters } from "./Filters";
 import AddContent from "./AddContent";
 import ExplainPanel from "./ExplainPanel";
+import Mascot from "./Mascot";
 import ScoreDetails from "./ScoreDetails";
 import SearchBox from "./SearchBox";
 
@@ -184,6 +185,11 @@ export default function App() {
   }
 
   const loading = search.status === "loading";
+  let mood = "idle";
+  if (loading) mood = "searching";
+  else if (similar?.status === "done" && similar.results.length > 0) mood = "found";
+  else if (search.status === "success") mood = search.total > 0 ? "found" : "none";
+  else if (search.status === "error") mood = "none";
   return (
     <>
       <header className="top-nav">
@@ -201,6 +207,7 @@ export default function App() {
       <main className="page-shell">
         {view === "add" ? <AddContent /> : (<>
         <section className="hero" aria-labelledby="page-title">
+          <Mascot mood={mood} />
           <h1 id="page-title">Find your next Steam game</h1>
           <p>Search Steam games by title, description, genre or tag.</p>
           <SearchBox value={query} onChange={setQuery} onSubmit={handleSubmit} busy={loading} />
