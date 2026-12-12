@@ -7,6 +7,7 @@ filters and slices out one page of results.
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import threading
@@ -147,6 +148,21 @@ def _to_float(value: Any) -> float:
         return 0.0
 
 
+def _settle_memory(first_load: bool = True) -> None:
+    """Stop Python's garbage collector from re-scanning the big, long-lived index objects.
+
+    The snapshot holds millions of small objects.  Without this, a search that creates many
+    temporary objects (such as "the", which matches nearly every game) can trigger a full
+    garbage-collection pass over all of them and take ~0.5 s extra.  Freezing moves them
+    out of the collector's sight; they are still freed normally when a snapshot is replaced.
+    The full collection runs only at start-up; doing it during a reload would pause every
+    search for a second, which the handout forbids ("index updates must not block search").
+    """
+    if first_load:
+        gc.collect()
+    gc.freeze()
+
+
 def _find_glove(index_dir: Path, given: Path | None) -> Path | None:
     """Where the GloVe vectors are: an explicit path, STEAM_GLOVE_PATH, a small subset file, or the full download."""
     candidates = [given, os.environ.get("STEAM_GLOVE_PATH"), Path(index_dir) / "glove_subset.txt", SUBSET_PATH, GLOVE_PATH]
@@ -260,6 +276,7 @@ class IndexSearchService:
                             "Run: python -m backend.indexer.index_builder"
                         )
                     self._snapshot = _load_snapshot(self.index_dir)
+                    _settle_memory()
                     self._start_glove(self._snapshot)
         return self._snapshot
 
@@ -310,6 +327,8 @@ class IndexSearchService:
         fresh = _load_snapshot(self.index_dir)
         with self._lock:
             self._snapshot = fresh
+        del fresh
+        _settle_memory(first_load=False)
 
     # ---- adding new content -------------------------------------------
     def submit_games(self, games: list[dict[str, Any]]) -> str:
