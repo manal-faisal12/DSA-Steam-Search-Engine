@@ -340,6 +340,21 @@ class IndexSearchService:
         self._glove_thread = threading.Thread(target=load, name="glove-loader", daemon=True)
         self._glove_thread.start()
 
+    WARM_UP_QUERIES = ("the", "and", "game", "action", "adventure", "indie", "simulation", "strategy", "open world")
+
+    def warm_up(self) -> None:
+        """Load the index and read the busiest words once, so the first real search is not the slow one.
+
+        Meant for a background thread at server start.  A failure is ignored here; the first
+        real request would report it.
+        """
+        try:
+            self.snapshot
+            for query in self.WARM_UP_QUERIES:
+                self.search(query, limit=1)
+        except Exception:
+            pass
+
     def wait_for_glove(self, timeout: float | None = None) -> None:
         if self._glove_thread is not None:
             self._glove_thread.join(timeout)

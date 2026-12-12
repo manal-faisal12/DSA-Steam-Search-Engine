@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -32,7 +33,7 @@ def _allowed_origins() -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
-def create_app(index_dir: Path | None = None) -> FastAPI:
+def create_app(index_dir: Path | None = None, warm_up: bool = False) -> FastAPI:
     app = FastAPI(title="Steam Games Search API", version="0.2.0")
     app.add_middleware(
         CORSMiddleware,
@@ -43,6 +44,8 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
     )
     service = IndexSearchService(index_dir or DEFAULT_INDEX_DIR)
     app.state.search_service = service
+    if warm_up:  # the server answers /health at once while the index loads in the background
+        threading.Thread(target=service.warm_up, name="warm-up", daemon=True).start()
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -134,4 +137,4 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
     return app
 
 
-app = create_app()
+app = create_app(warm_up=True)
