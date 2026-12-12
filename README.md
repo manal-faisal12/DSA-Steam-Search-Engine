@@ -61,6 +61,19 @@ immediately. Get the vectors with `python -m backend.indexer.download_glove`; wi
 For a small host, `python -m backend.indexer.build_glove_subset` writes `data/test/glove_subset.txt`, which keeps only the
 words of the deployed games (commit it).
 
+### Query operators
+Type `-word` to leave a word out and `OR` (capital letters) between words for either one:
+`zombie -survival`, `farm OR garden`, `zombie city OR town -fps` (zombie AND city-or-town, without fps). Lower-case `or`
+is an ordinary word and `half-life` stays one word. A game must contain every plain word, one word of every OR group and none
+of the excluded words; it is scored with the same BM25 and bonuses. Queries without operators use the normal search,
+unchanged (`backend/search/query_parser.py`, `operators.py`).
+
+### More like this
+Every result has a **Find similar games** button (`GET /games/{id}/similar`). The game's own text becomes a query:
+its 12 strongest words (term frequency × IDF, title counted double) are searched with BM25, each word weighted by its
+strength, and games with shared genres get up to +50%. The game itself is never listed
+(`backend/search/similar.py`).
+
 ### Under the hood and score breakdown
 Tick **Show how the search works** under the filters to see what the engine did for the current search: the
 term ID, barrel file and byte offset of every query word, how many games contain it (its IDF), how many postings were
@@ -122,6 +135,7 @@ Run the tests with `python -m pytest`. Check speed and memory with `python -m ba
 |---|---|
 | `GET /search?query=space strategy&limit=10&offset=0` | Ranked games, `total` matches, `took_ms` |
 | `...&genre=Strategy&min_price=0&max_price=10&year_from=2015&year_to=2024` | Same search with filters |
+| `GET /games/{id}/similar?limit=10` | Games that read like this one, plus the words that matched |
 | `...&boost=false` / `...&semantic=false` | Plain BM25 / no similar-word matches |
 | `...&explain=true` | Same search plus lookup details and a score breakdown for each result |
 | `GET /suggest?q=star` | Up to 5 suggestions, each marked `game` or `tag` |

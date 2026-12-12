@@ -49,7 +49,7 @@ export default function ExplainPanel({ explain }) {
         Looked up <strong>{terms.length}</strong> word{terms.length === 1 ? "" : "s"} in the lexicon, scanned{" "}
         <strong>{explain.postings_scanned.toLocaleString()}</strong> postings out of{" "}
         <strong>{explain.index_docs.toLocaleString()}</strong> games, and kept the{" "}
-        <strong>{explain.matches.toLocaleString()}</strong> that contain every word
+        <strong>{explain.matches.toLocaleString()}</strong> {explain.operators ? "that match your query" : "that contain every word"}
         {explain.filters_applied ? " and pass your filters" : ""}.{" "}
         {diskReads > 0
           ? `Read ${diskReads} barrel file${diskReads === 1 ? "" : "s"} from disk`
@@ -105,8 +105,12 @@ export default function ExplainPanel({ explain }) {
 function RankingNote({ explain }) {
   const semantic = explain.semantic;
   const similar = semantic ? Object.entries(semantic.similar_words || {}).filter(([, words]) => words.length > 0) : [];
+  const operators = explain.operators;
   return (
     <p className="explain-summary">
+      {operators
+        ? `Query operators: all of [${operators.required.join(", ")}]${operators.any_of.map((group) => ` and one of [${group.join(", ")}]`).join("")}${operators.excluded.length ? `, none of [${operators.excluded.join(", ")}]` : ""}. `
+        : ""}
       Ranking: BM25 {explain.boosted ? "plus bonuses for title match, tags, popularity and recency" : "only (bonuses are off)"}.{" "}
       {similar.length > 0
         ? `Related words from GloVe: ${similar.map(([word, words]) => `${word} → ${words.join(", ")}`).join("; ")}.`

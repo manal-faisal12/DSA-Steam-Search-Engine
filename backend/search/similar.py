@@ -17,7 +17,7 @@ from backend.search.bm25 import BM25, idf
 from backend.tokenizer.tokenizer import STOPWORDS
 
 WORDS_USED = 12          # the strongest words of the game that become the query
-MAX_DOC_FREQ = 0.20      # ignore words found in more than 20% of all games (too common to tell games apart)
+MAX_DOC_FREQ = 0.05      # ignore words found in more than 5% of all games (too common to tell games apart)
 GENRE_BONUS = 0.5        # shared genres raise a score by at most this much
 
 
