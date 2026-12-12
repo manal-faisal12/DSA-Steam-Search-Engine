@@ -4,6 +4,8 @@ import Filters, { EMPTY_FILTERS, toApiFilters } from "./Filters";
 import AddContent from "./AddContent";
 import ExplainPanel from "./ExplainPanel";
 import Mascot from "./Mascot";
+import PixelArt from "./Sprites";
+import Stars from "./Stars";
 import ScoreDetails from "./ScoreDetails";
 import SearchBox from "./SearchBox";
 
@@ -25,10 +27,25 @@ function Thumb({ game, rank }) {
   );
 }
 
+// A small 3D tilt that follows the mouse (mouse only; touch and keyboard users are unaffected).
+function tilt(event) {
+  if (event.pointerType !== "mouse") return;
+  const box = event.currentTarget.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width - 0.5;
+  const y = (event.clientY - box.top) / box.height - 0.5;
+  event.currentTarget.style.setProperty("--ry", `${(x * 5).toFixed(2)}deg`);
+  event.currentTarget.style.setProperty("--rx", `${(-y * 4).toFixed(2)}deg`);
+}
+
+function untilt(event) {
+  event.currentTarget.style.removeProperty("--ry");
+  event.currentTarget.style.removeProperty("--rx");
+}
+
 function GameCard({ game, rank, onFindSimilar }) {
   const steamUrl = /^\d+$/.test(game.id) ? `https://store.steampowered.com/app/${game.id}` : null;
   return (
-    <article className="game-card">
+    <article className="game-card" onPointerMove={tilt} onPointerLeave={untilt}>
       <Thumb game={game} rank={rank} />
       <div className="card-body">
         {game.match === "similar" && <p className="similar-badge">Similar match: uses a related word, not exactly what you typed</p>}
@@ -151,6 +168,13 @@ export default function App() {
     setSubmitted(trimmed);
   }, []);
 
+  function heroPointer(event) {
+    if (event.pointerType !== "mouse") return;
+    const box = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--mx", (((event.clientX - box.left) / box.width) * 2 - 1).toFixed(3));
+    event.currentTarget.style.setProperty("--my", (((event.clientY - box.top) / box.height) * 2 - 1).toFixed(3));
+  }
+
   function openSimilar(game) {
     setSimilar({ game, status: "loading", results: [], words: [], message: "" });
     fetchSimilar(game.id)
@@ -192,6 +216,7 @@ export default function App() {
   else if (search.status === "error") mood = "none";
   return (
     <>
+      <Stars />
       <header className="top-nav">
         <span className="brand">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -206,11 +231,17 @@ export default function App() {
       </header>
       <main className="page-shell">
         {view === "add" ? <AddContent /> : (<>
-        <section className="hero" aria-labelledby="page-title">
+        <section className="hero" aria-labelledby="page-title" onPointerMove={heroPointer}>
           <Mascot mood={mood} />
+          <div className="sprites" aria-hidden="true">
+            <PixelArt sprite="rocket" className="sprite s1" />
+            <PixelArt sprite="chest" className="sprite s2" />
+            <PixelArt sprite="potion" className="sprite s3" />
+          </div>
           <h1 id="page-title">Find your next Steam game</h1>
           <p>Search Steam games by title, description, genre or tag.</p>
           <SearchBox value={query} onChange={setQuery} onSubmit={handleSubmit} busy={loading} />
+          <div className={loading ? "scanline on" : "scanline"} aria-hidden="true" />
           <Filters filters={filters} onChange={changeFilters} />
           <p className="hint search-tip">Tip: put <code>-</code> before a word to leave it out (<code>zombie -survival</code>) and <code>OR</code> between words for either (<code>farm OR garden</code>).</p>
           <label className="internals-toggle">
@@ -237,10 +268,17 @@ export default function App() {
           </section>
         )}
         <section className="results" ref={resultsRef} aria-live="polite" aria-busy={loading} hidden={Boolean(similar)}>
-          {search.status === "idle" && <p className="hint">Results will appear here after you search.</p>}
+          {search.status === "idle" && (
+            <div className="empty">
+              <PixelArt sprite="slime" className="empty-sprite" />
+              <p className="hint">Results will appear here after you search.</p>
+            </div>
+          )}
           {loading && search.results.length === 0 && <p>Searching the catalogue…</p>}
           {search.status === "error" && <p className="error" role="alert">{search.message}</p>}
           {search.status === "success" && search.total === 0 && (
+            <div className="empty sad">
+              <PixelArt sprite="slime" className="empty-sprite" />
             <p>
               No games matched “{submitted}”.{" "}
               {search.didYouMean ? (
@@ -255,6 +293,7 @@ export default function App() {
                 "Try fewer words or clear the filters."
               )}
             </p>
+            </div>
           )}
           {showInternals && search.explain && <ExplainPanel explain={search.explain} />}
           {search.status === "success" && search.total > 0 && (

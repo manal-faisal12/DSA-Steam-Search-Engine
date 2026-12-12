@@ -167,7 +167,7 @@ button.secondary:hover:not(:disabled) { border-color: var(--lime); color: var(--
 /* mascot: only moves position and opacity, so it costs nothing while searching */
 .mascot { display: none; }
 @media (min-width: 900px) {
-  .hero h1, .hero > p:first-of-type { padding-right: 13rem; }
+  .hero h1, .hero > p:first-of-type { padding-right: 15rem; }
   .mascot { display: block; position: absolute; top: .25rem; right: .5rem; width: 10rem; pointer-events: none; }
   .mascot-art { width: 100%; height: auto; overflow: visible; }
   .mascot-body { animation: bob 3.2s ease-in-out infinite; }
@@ -191,4 +191,36 @@ button.secondary:hover:not(:disabled) { border-color: var(--lime); color: var(--
 .game-card:hover { border-color: var(--lime); box-shadow: 0 0 0 1px rgb(140 255 63 / .35), 0 8px 26px rgb(0 0 0 / .45); }
 @media (prefers-reduced-motion: reduce) {
   .mascot *, .mascot { animation: none !important; }
+}
+
+/* ---- game feel: embers, sprites, 3D tilt, scan bar ---- */
+.stars { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.top-nav, .page-shell, .site-footer { position: relative; z-index: 1; }
+.pixel { display: block; image-rendering: pixelated; }
+.sprites { display: none; }
+.scanline { height: 3px; margin-top: .55rem; border-radius: 3px; overflow: hidden; position: relative; }
+.scanline.on::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: linear-gradient(90deg, transparent, var(--lime), transparent); animation: scan .9s linear infinite; }
+@keyframes scan { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.empty { display: flex; align-items: center; gap: 1rem; padding: .5rem 0; }
+.empty p { margin: 0; }
+.empty-sprite { width: 3.2rem; flex: none; }
+.empty.sad .empty-sprite { transform: rotate(-8deg); opacity: .85; animation: droop 2.4s ease-in-out infinite; }
+@keyframes droop { 0%, 100% { transform: rotate(-8deg) scaleY(1); } 50% { transform: rotate(-8deg) scaleY(.92); } }
+@media (min-width: 900px) {
+  .hero { --mx: 0; --my: 0; }
+  .sprites { display: block; }
+  .sprite { position: absolute; transition: translate .2s ease-out; animation: bob 3.6s ease-in-out infinite; }
+  .s1 { width: 3.4rem; right: 12.2rem; top: .2rem; translate: calc(var(--mx) * -14px) calc(var(--my) * -10px); }
+  .s2 { width: 3.6rem; right: 11.5rem; top: 6.4rem; translate: calc(var(--mx) * 10px) calc(var(--my) * 8px); animation-delay: -1.2s; }
+  .s3 { width: 3rem; right: 0; top: 9.3rem; translate: calc(var(--mx) * -8px) calc(var(--my) * -6px); animation-delay: -2.4s; }
+  .mascot { perspective: 700px; }
+  .mascot-art { transform: rotateY(calc(var(--mx) * 14deg)) rotateX(calc(var(--my) * -10deg)); transition: transform .2s ease-out; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .game-card { transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transform-style: preserve-3d; transition: transform .12s ease-out, border-color .15s, box-shadow .15s; will-change: transform; }
+  .game-card .thumb { transform: translateZ(22px); box-shadow: 0 10px 22px rgb(0 0 0 / .45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sprite, .scanline.on::after, .empty.sad .empty-sprite { animation: none !important; }
+  .game-card, .game-card .thumb, .mascot-art, .sprite { transform: none !important; translate: none !important; }
 }
