@@ -61,6 +61,7 @@ class GameResult(BaseModel):
     genres: list[str]
     score: float = 0.0
     match: str = "exact"  # "similar" for games found through GloVe neighbours
+    header_image: str = ""  # Steam store banner (only used by the page when it is an https address)
     breakdown: ScoreBreakdown | None = None
 
     @field_validator("price", mode="before")

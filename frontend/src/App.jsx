@@ -6,24 +6,71 @@ import ExplainPanel from "./ExplainPanel";
 import ScoreDetails from "./ScoreDetails";
 import SearchBox from "./SearchBox";
 
-function GameCard({ game, onFindSimilar }) {
-  const metadata = [
-    game.release_year ? String(game.release_year) : null,
-    game.price === 0 ? "Free to play" : `$${game.price.toFixed(2)}`,
-  ].filter(Boolean);
+function Thumb({ game, rank }) {
+  const [failed, setFailed] = useState(false);
+  const usable = !failed && typeof game.header_image === "string" && game.header_image.startsWith("https://");
+  return (
+    <div className="thumb">
+      {usable ? (
+        <img
+          src={game.header_image} alt="" width="460" height="215" loading="lazy" decoding="async"
+          referrerPolicy="no-referrer" onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="initial" aria-hidden="true">{game.title.charAt(0).toUpperCase()}</span>
+      )}
+      <span className="rank" title="Position in the results">#{rank}</span>
+    </div>
+  );
+}
 
+function GameCard({ game, rank, onFindSimilar }) {
+  const steamUrl = /^\d+$/.test(game.id) ? `https://store.steampowered.com/app/${game.id}` : null;
   return (
     <article className="game-card">
-      {game.match === "similar" && <p className="similar-badge">Similar match — uses a related word, not exactly what you typed</p>}
-      <h2>{game.title}</h2>
-      <p className="game-meta">{metadata.join(" · ")}</p>
-      <p>{game.short_description || "No short description available."}</p>
-      {game.genres.length > 0 && <p className="tags">{game.genres.join(" · ")}</p>}
-      {onFindSimilar && (
-        <button type="button" className="link-button" onClick={() => onFindSimilar(game)}>Find similar games</button>
-      )}
-      <ScoreDetails breakdown={game.breakdown} />
+      <Thumb game={game} rank={rank} />
+      <div className="card-body">
+        {game.match === "similar" && <p className="similar-badge">Similar match: uses a related word, not exactly what you typed</p>}
+        <h2>{game.title}</h2>
+        <ul className="chips" aria-label="Game details">
+          {game.release_year && <li>{game.release_year}</li>}
+          {game.price === 0 ? <li className="free">Free to play</li> : <li>${game.price.toFixed(2)}</li>}
+          {game.genres.slice(0, 4).map((genre) => <li className="genre" key={genre}>{genre}</li>)}
+        </ul>
+        <p className="blurb">{game.short_description || "No short description available."}</p>
+        <div className="card-actions">
+          {steamUrl && (
+            <a className="steam-link" href={steamUrl} target="_blank" rel="noopener noreferrer">
+              View on Steam<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          )}
+          {onFindSimilar && (
+            <button type="button" className="link-button" onClick={() => onFindSimilar(game)}>Find similar games</button>
+          )}
+        </div>
+        <ScoreDetails breakdown={game.breakdown} />
+      </div>
     </article>
+  );
+}
+
+function SideTips() {
+  return (
+    <aside className="side-tips" aria-label="Search help">
+      <section className="side-card">
+        <h2>Search tips</h2>
+        <ul>
+          <li><code>zombie -survival</code> leaves a word out</li>
+          <li><code>farm OR garden</code> finds either word</li>
+          <li>Results marked “Similar match” use related words, so <code>zombie</code> can find “undead”</li>
+          <li>“Find similar games” on any result lists games that read alike</li>
+        </ul>
+      </section>
+      <section className="side-card">
+        <h2>How results are ranked</h2>
+        <p>Every game gets a BM25 text score. Matches in the title or tags, more reviews and a recent release raise it a little. Tick “Show how the search works” to see each part.</p>
+      </section>
+    </aside>
   );
 }
 
@@ -140,6 +187,12 @@ export default function App() {
   return (
     <>
       <header className="top-nav">
+        <span className="brand">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="6" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
+          </svg>
+          Steam Game Finder
+        </span>
         <nav aria-label="Main">
           <button type="button" className={view === "search" ? "tab current" : "tab"} aria-current={view === "search" ? "page" : undefined} onClick={() => setView("search")}>Search</button>
           <button type="button" className={view === "add" ? "tab current" : "tab"} aria-current={view === "add" ? "page" : undefined} onClick={() => setView("add")}>Add games</button>
@@ -148,9 +201,8 @@ export default function App() {
       <main className="page-shell">
         {view === "add" ? <AddContent /> : (<>
         <section className="hero" aria-labelledby="page-title">
-          <p className="eyebrow">CS-250 · DSA Semester Project</p>
           <h1 id="page-title">Find your next Steam game</h1>
-          <p>Search tens of thousands of Steam games by title, description, genre or tag.</p>
+          <p>Search Steam games by title, description, genre or tag.</p>
           <SearchBox value={query} onChange={setQuery} onSubmit={handleSubmit} busy={loading} />
           <Filters filters={filters} onChange={changeFilters} />
           <p className="hint search-tip">Tip: put <code>-</code> before a word to leave it out (<code>zombie -survival</code>) and <code>OR</code> between words for either (<code>farm OR garden</code>).</p>
@@ -160,6 +212,8 @@ export default function App() {
           </label>
         </section>
 
+        <div className="results-layout">
+        <div>
         {similar && (
           <section className="results" aria-live="polite" aria-label={`Games like ${similar.game.title}`}>
             <p className="summary">
@@ -172,7 +226,7 @@ export default function App() {
               <p className="hint">Matched on the strongest words of this game: {similar.words.join(", ")}.</p>
             )}
             {similar.status === "done" && similar.results.length === 0 && <p>No similar games were found.</p>}
-            {similar.results.map((game) => <GameCard game={game} key={game.id} />)}
+            {similar.results.map((game, index) => <GameCard game={game} rank={index + 1} key={game.id} />)}
           </section>
         )}
         <section className="results" ref={resultsRef} aria-live="polite" aria-busy={loading} hidden={Boolean(similar)}>
@@ -201,9 +255,14 @@ export default function App() {
               {search.total.toLocaleString()} result{search.total === 1 ? "" : "s"} in {Math.round(search.tookMs)} ms
             </p>
           )}
-          {search.results.map((game) => <GameCard game={game} key={game.id} onFindSimilar={openSimilar} />)}
+          {search.results.map((game, index) => (
+            <GameCard game={game} rank={(page - 1) * PAGE_SIZE + index + 1} key={game.id} onFindSimilar={openSimilar} />
+          ))}
           <Pagination page={page} total={search.total} onPage={changePage} />
         </section>
+        </div>
+        <SideTips />
+        </div>
         </>)}
       </main>
       <Footer />
