@@ -59,3 +59,21 @@ def test_duplicate_ids_are_still_rejected(index_dir):
     with pytest.raises(ValueError):
         DynamicIndexer(index_dir).add_game(new_game("1", "anything here"))
     DynamicIndexer(index_dir).add_game(new_game("11", "id 1 is only part of this id"))  # "1" appears inside "11": not a duplicate
+
+
+def test_service_sees_an_added_game_in_search_autocomplete_and_similar(index_dir):
+    from backend.app.search_service import IndexSearchService
+    service = IndexSearchService(index_dir)
+    assert [row["title"] for row in service.search("quokka").results] == []
+    before = service.snapshot
+    job = service.submit_games([new_game("9", "A quokka runs a farm in the sun.") | {"title": "Quokka Ranch"}])
+    for _ in range(100):
+        if service.job(job)["status"] not in ("queued", "running"):
+            break
+        __import__("time").sleep(0.05)
+    assert service.job(job)["status"] == "done"
+    assert [row["title"] for row in service.search("quokka").results] == ["Quokka Ranch"]
+    assert service.suggest("quok")[0]["text"] == "Quokka Ranch"
+    assert service.similar_to("9")["results"], "the new game can be used for more-like-this"
+    assert service.snapshot is not before and len(before.meta) == 2  # the old snapshot was left alone
+    assert service.snapshot.trie is before.trie                        # the big trie is reused, not rebuilt

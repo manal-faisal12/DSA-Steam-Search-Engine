@@ -62,6 +62,8 @@ def main() -> None:
     for mode in ("first time (cold)", "again (warm)"):
         one = [timed(service.search, q)[0] for q in ONE_WORD]
         five = [timed(service.search, q)[0] for q in FIVE_WORD]
+        if mode.startswith("first"):  # show which queries were slow the first time
+            print("    cold, per query:", ", ".join(f"{q[:22]!r} {t:.0f}" for q, t in zip(ONE_WORD + FIVE_WORD, one + five)))
         passed.append(line(f"1 word, {mode}", one, 500))
         passed.append(line(f"5 words, {mode}", five, 1500))
     for words in (2, 3, 4, 5):
@@ -72,10 +74,10 @@ def main() -> None:
     passed.append(line("suggestions per keystroke", [timed(service.suggest, p)[0] for p in PREFIXES * 3], 100))
 
     print("Semantic search")
-    for query in ("zombie", "farming", "spaceship"):
+    for query in ("zombie", "farming", "spaceship", "zombie unicorn", "dragon castle knight"):
         page = service.search(query, explain=True)
         similar = page.explain["semantic"]["similar_words"]
-        print(f"  {query!r}: {page.total:,} results, related words: {similar or 'none'}")
+        print(f"  {query!r}: {page.total:,} results, related words: {similar or 'none'}, similar-only matches: {page.explain['semantic']['similar_matches']}")
 
     if args.test_add:
         print("Adding a new game while searching")
