@@ -17,6 +17,7 @@ from .schemas import (
     HealthResponse,
     JobStatus,
     SearchResponse,
+    SimilarResponse,
     Suggestion,
     SuggestResponse,
 )
@@ -95,6 +96,18 @@ def create_app(index_dir: Path | None = None) -> FastAPI:
             suggestions=[Suggestion(**row) for row in rows],
             took_ms=round((time.perf_counter() - started) * 1000, 3),
         )
+
+    @app.get("/games/{game_id}/similar", response_model=SimilarResponse)
+    def similar(game_id: str, limit: int = Query(default=10, ge=1, le=20)) -> SimilarResponse:
+        try:
+            found = service.similar_to(game_id, limit)
+        except IndexUnavailableError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="No game with that id.") from error
+        found["took_ms"] = round(found["took_ms"], 2)
+        found["results"] = [GameResult(**row) for row in found["results"]]
+        return SimilarResponse(**found)
 
     @app.post("/games", response_model=JobStatus, status_code=202)
     def add_games(request: AddGamesRequest) -> JobStatus:

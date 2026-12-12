@@ -21,6 +21,9 @@ from typing import Any, NamedTuple
 from backend.indexer.dynamic_indexer import DynamicIndexer
 from backend.indexer.index_reader import GameSearchIndex
 from backend.search.bm25 import idf
+from backend.search.operators import search_with_operators
+from backend.search.query_parser import ParsedQuery, parse_query
+from backend.search.similar import games_like, genre_bonus, key_words
 from backend.search.glove import GLOVE_PATH, SUBSET_PATH, GloVeExpander
 from backend.search.ranking import Signals, explain_bonuses, rerank, signals_from_game
 from backend.search.semantic import FILL_BELOW, build_groups, similar_matches
@@ -81,6 +84,7 @@ class _Snapshot:
     meta: list[DocMeta | None]
     signals: list[Signals | None]  # title, tags, popularity and year of every game, for ranking
     max_popularity: float = 0.0
+    ids: dict[str, int] = field(default_factory=dict)  # game id -> doc id, for more-like-this
     spell: SpellChecker | None = None  # built the first time a search finds nothing
 
 
@@ -89,6 +93,7 @@ def _load_snapshot(index_dir: Path) -> _Snapshot:
     meta: list[DocMeta | None] = [None] * len(index.doc_offsets)
     signals: list[Signals | None] = [None] * len(index.doc_offsets)
     max_popularity = 0.0
+    ids: dict[str, int] = {}
     slim: list[dict[str, Any]] = []
     with open(Path(index_dir) / "documents.jsonl", encoding="utf-8") as handle:
         for line in handle:
@@ -97,6 +102,7 @@ def _load_snapshot(index_dir: Path) -> _Snapshot:
             record = json.loads(line)
             game = record["game"]
             doc_id = int(record["doc_id"])
+            ids[str(game.get("id"))] = doc_id
             year = game.get("release_year")
             genres = [str(label) for label in _as_list(game.get("genres"))]
             if 0 <= doc_id < len(meta):
@@ -111,7 +117,7 @@ def _load_snapshot(index_dir: Path) -> _Snapshot:
                 "title": game.get("title"), "tags": game.get("tags"), "genres": genres,
                 "positive": game.get("positive", 0), "negative": game.get("negative", 0),
             })
-    return _Snapshot(index=index, trie=build_trie(slim), meta=meta, signals=signals, max_popularity=max_popularity)
+    return _Snapshot(index=index, trie=build_trie(slim), meta=meta, signals=signals, max_popularity=max_popularity, ids=ids)
 
 
 @dataclass
@@ -385,7 +391,11 @@ class IndexSearchService:
         started = time.perf_counter()
         snapshot = self.snapshot  # one reference: index, trie and metadata stay consistent
         index = snapshot.index
-        terms = tokenize(query, remove_stopwords=index.stats.get("stopwords_removed", True))
+        stopwords_removed = index.stats.get("stopwords_removed", True)
+        parsed = parse_query(query, remove_stopwords=stopwords_removed)
+        if parsed.has_operators:  # -word or OR was used; a plain query never takes this path
+            return self._search_with_operators(snapshot, parsed, limit, offset, filters, explain, boost, started)
+        terms = tokenize(query, remove_stopwords=stopwords_removed)
         tokenized = time.perf_counter()
         if not terms:
             nothing = _explain_summary(index, [], {}, 0, filters) if explain else None
@@ -454,6 +464,78 @@ class IndexSearchService:
             took_ms=(finished - started) * 1000, terms=terms, timings=timings, explain=details,
             did_you_mean=suggestion,
         )
+
+
+    def _search_with_operators(
+        self, snapshot: _Snapshot, parsed: ParsedQuery, limit: int, offset: int,
+        filters: SearchFilters | None, explain: bool, boost: bool, started: float,
+    ) -> SearchPage:
+        """The -word / OR path: same BM25 and bonuses, different matching rule."""
+        index = snapshot.index
+        words = parsed.positive_words
+        if not words:  # only excluded words: there is nothing to look for
+            return SearchPage(total=0, results=[], terms=[], explain=_explain_summary(index, [], {}, 0, filters) if explain else None)
+        was_cached = {t: _is_cached(index.barrels, t) for t in words} if explain else {}
+        ranked = search_with_operators(
+            index.ranker, parsed.required, parsed.groups, parsed.excluded, _filter_for(snapshot, filters),
+        )
+        found = len(ranked)
+        if boost and ranked:
+            ranked = rerank(ranked, snapshot.signals, words, snapshot.max_popularity)
+        ranked_at = time.perf_counter()
+        shown = [
+            (doc_id, _to_result(index.get_document(doc_id)["game"], score))
+            for doc_id, score in ranked[offset:offset + limit]
+            if 0 <= doc_id < len(index.doc_offsets)
+        ]
+        finished = time.perf_counter()
+        details = None
+        if explain:
+            details = _explain_summary(index, words, was_cached, found, filters)
+            details["boosted"] = boost
+            details["semantic"] = {"status": "off", "similar_words": {}, "similar_matches": 0}
+            details["operators"] = {"required": parsed.required, "any_of": parsed.groups, "excluded": parsed.excluded}
+            breakdown = score_breakdown(index, words, [doc_id for doc_id, _ in shown], snapshot.signals, snapshot.max_popularity)
+            for doc_id, result in shown:
+                result["breakdown"] = breakdown[doc_id]
+            details["explain_ms"] = round((time.perf_counter() - finished) * 1000, 3)
+        return SearchPage(
+            total=found, results=[result for _, result in shown], took_ms=(finished - started) * 1000, terms=words,
+            timings={"tokenize_ms": 0.0, "rank_ms": (ranked_at - started) * 1000, "fetch_ms": (finished - ranked_at) * 1000},
+            explain=details,
+        )
+
+    # ---- more like this --------------------------------------------------
+    def similar_to(self, game_id: str, limit: int = 10) -> dict[str, Any]:
+        """Games that read like the given game.  Raises KeyError for an unknown id."""
+        started = time.perf_counter()
+        snapshot = self.snapshot
+        index = snapshot.index
+        doc_id = snapshot.ids[str(game_id)]
+        game = index.get_document(doc_id)["game"]
+        text = f"{game.get('title', '')} {game.get('title', '')} {game.get('description', '')}"  # the title counts double
+        words = key_words(index.ranker, tokenize(text, remove_stopwords=index.stats.get("stopwords_removed", True)))
+        own = snapshot.meta[doc_id].genres if snapshot.meta[doc_id] is not None else frozenset()
+
+        def bonus(other: int) -> float:
+            meta = snapshot.meta[other] if 0 <= other < len(snapshot.meta) else None
+            return genre_bonus(own, meta.genres) if meta is not None else 1.0
+
+        ranked = games_like(index.ranker, words, doc_id, limit, bonus)
+        results = [_to_result(index.get_document(other)["game"], score, "like") for other, score in ranked]
+        return {
+            "game_id": str(game_id), "title": str(game.get("title", "")),
+            "shared_words": [word for word, _ in words], "results": results,
+            "took_ms": (time.perf_counter() - started) * 1000,
+        }
+
+
+def _filter_for(snapshot: _Snapshot, filters: SearchFilters | None):
+    """A doc_id -> bool test for the metadata filters, or None when no filter is set."""
+    if filters is None or not filters.active:
+        return None
+    meta = snapshot.meta
+    return lambda doc_id: 0 <= doc_id < len(meta) and meta[doc_id] is not None and filters.matches(meta[doc_id])
 
 
 def _explain_summary(index, terms, was_cached, matches, filters) -> dict[str, Any]:
