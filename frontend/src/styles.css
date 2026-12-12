@@ -224,3 +224,17 @@ button.secondary:hover:not(:disabled) { border-color: var(--lime); color: var(--
   .sprite, .scanline.on::after, .empty.sad .empty-sprite { animation: none !important; }
   .game-card, .game-card .thumb, .mascot-art, .sprite { transform: none !important; translate: none !important; }
 }
+
+/* ---- planet and moon behind everything ---- */
+.space { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.earth { position: absolute; right: -9vmin; bottom: -16vmin; width: 42vmin; height: 42vmin; border-radius: 50%; overflow: hidden; opacity: .6;
+  background: radial-gradient(circle at 35% 30%, #2f7bd6, #123e86 60%, #0a2250);
+  box-shadow: 0 0 6vmin 1vmin rgb(90 170 255 / .35), inset 0 0 4vmin rgb(150 210 255 / .35); }
+.earth-land { position: absolute; inset: 0; width: 200%; display: flex; animation: spin 140s linear infinite; }
+.earth-land svg { width: 50%; height: 100%; fill: #3fae4a; opacity: .85; }
+.earth-shade { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 30% 28%, transparent 35%, rgb(2 6 20 / .75) 85%); }
+@keyframes spin { to { transform: translateX(-50%); } }
+.moon { position: absolute; right: 4vmin; bottom: 52vmin; width: 6vmin; height: 6vmin; border-radius: 50%; opacity: .55;
+  background: radial-gradient(circle at 35% 30%, #e9edf5, #8e97a8 70%); box-shadow: 0 0 2vmin rgb(200 215 255 / .3); animation: bob 7s ease-in-out infinite; }
+@media (max-width: 700px) { .earth { width: 56vmin; height: 56vmin; right: -14vmin; bottom: -22vmin; } .moon { display: none; } }
+@media (prefers-reduced-motion: reduce) { .earth-land, .moon { animation: none !important; } }
