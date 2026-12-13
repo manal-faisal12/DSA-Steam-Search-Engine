@@ -1,3 +1,4 @@
+import PixelArt from "./Sprites";
 import { useEffect, useRef } from "react";
 
 // A few slowly rising pixel "embers" behind the page. Pauses when the tab is hidden and is skipped
@@ -76,6 +77,21 @@ const LAND = (
 );
 
 // A drawn planet (original art) sitting low in the corner, slowly turning, plus a small moon.
+export function Fleet() {
+  return (
+    <div className="space fleet" aria-hidden="true">
+      <div className="flight f1"><PixelArt sprite="ship" className="fship" /><i className="laser" /><i className="laser l2" /></div>
+      <div className="flight f2"><PixelArt sprite="ship" className="fship" /><i className="laser" /><i className="laser l2" /></div>
+      <PixelArt sprite="console" className="gear fl1" />
+      <PixelArt sprite="pad" className="gear fl2" />
+      <PixelArt sprite="alien" className="gear fl3" />
+      <PixelArt sprite="stick" className="gear fl4" />
+      <PixelArt sprite="pad" className="gear fl5" />
+      <PixelArt sprite="alien" className="gear fl6" />
+    </div>
+  );
+}
+
 export function Earth() {
   return (
     <div className="space" aria-hidden="true">

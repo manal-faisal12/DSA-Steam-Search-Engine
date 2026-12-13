@@ -5,7 +5,7 @@ import AddContent from "./AddContent";
 import ExplainPanel from "./ExplainPanel";
 import Mascot from "./Mascot";
 import PixelArt from "./Sprites";
-import Stars, { Earth } from "./Stars";
+import Stars, { Earth, Fleet } from "./Stars";
 import ScoreDetails from "./ScoreDetails";
 import SearchBox from "./SearchBox";
 
@@ -217,6 +217,7 @@ export default function App() {
   return (
     <>
       <Earth />
+      <Fleet />
       <Stars />
       <header className="top-nav">
         <span className="brand">
