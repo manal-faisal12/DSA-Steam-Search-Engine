@@ -2,7 +2,7 @@
 const PALETTE = {
   g: "#8cff3f", d: "#4bbf1c", h: "#d8ffb0", k: "#060a0f",
   v: "#b18cff", w: "#d9e8ff", o: "#ffb03a", c: "#bff0ff",
-  b: "#b9772f", y: "#ffc857", n: "#6b3f12", p: "#ff6bd6",
+  b: "#b9772f", u: "#4a5a80", y: "#ffc857", n: "#6b3f12", p: "#ff6bd6",
 };
 
 const SPRITES = {
@@ -17,6 +17,23 @@ const SPRITES = {
   chest: [
     ".bbbbbbbbbb.", "bddddddddddb", "bbbbbbbbbbbb", "yyyyyyyyyyyy",
     "bbbbbyybbbbb", "bbbbbyybbbbb", "bbbbbbbbbbbb", "nnnnnnnnnnnn",
+  ],
+  ship: [
+    "......g.......", ".....ggg......", "....gwwwg.....", "...ggwcwgg....", "..gggwwwggg...", ".ggggggggggg..",
+    "gg.gg.g.gg.gg.", "g..oo...oo..g.", ".....ooo......",
+  ],
+  alien: [
+    "..v......v..", "...v....v...", "..vvvvvvvv..", ".vvwvvvvwvv.", "vvvvvvvvvvvv", "v.vvvvvvvv.v", "v.v......v.v", "...vv..vv...",
+  ],
+  console: [
+    "uuuuuuuuuuuu", "ukkkkkkkkkku", "ukggggggggku", "ukgddddddgku", "ukggggggggku", "ukkkkkkkkkku",
+    "uwwuuuuuyouu", "uwuwuuuuuoyu", "uwwuuuuuuuuu", "uuuuuuuuuuuu",
+  ],
+  pad: [
+    "..uuuuuuuu..", ".uuwuuuuyuu.", "uuwwwuuuyouu", "uuuwuuuuuouu", "uuuuuuuuuuuu", "uuuuu..uuuuu", ".uuu....uuu.",
+  ],
+  stick: [
+    "....pp....", "....pp....", ".....u....", ".....u....", "uuuuuuuuuu", "uwuuuuuyou", "uuuuuuuuuu",
   ],
   potion: [
     "....bbbb....", ".....ww.....", ".....ww.....", "....wwww....", "...wwppww...",
@@ -33,7 +50,7 @@ export default function PixelArt({ sprite, className = "" }) {
     });
   });
   return (
-    <svg className={`pixel ${className}`} viewBox={`0 0 12 ${rows.length}`} shapeRendering="crispEdges" aria-hidden="true">
+    <svg className={`pixel ${className}`} viewBox={`0 0 ${Math.max(...rows.map((r) => r.length))} ${rows.length}`} shapeRendering="crispEdges" aria-hidden="true">
       {cells}
     </svg>
   );
