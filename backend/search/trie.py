@@ -13,6 +13,15 @@ A title is stored under its full text and also under each of its later
 words ("Stardew Valley" is found by typing "val"), so typing the middle of a
 title still works.  Every key points at one entry, and a node never lists
 the same entry twice.
+
+IN PLAIN WORDS (handout: "autocomplete: 3-5 suggestions in under 100 ms", written by us):
+  A trie is a tree where walking down from the root spells out a prefix. Every node is
+  "the text on the path so far"; its children are the possible next letters. A COMPRESSED
+  (radix) trie lets one edge carry several letters ("stardew"), so unbranching runs of
+  letters do not waste nodes. The trick that makes it fast: each node already stores its
+  best 5 completions (computed once in finalise()), so suggest() only walks the typed
+  letters and reads the answer. Cost O(L + k): L = letters typed, k = 5. It does not grow
+  with the number of games, which is why it takes well under 1 ms.
 """
 
 from __future__ import annotations
@@ -29,7 +38,11 @@ _SKIP_WORD_STARTS = frozenset({"a", "an", "and", "of", "the", "to", "in", "on", 
 
 
 def normalize(text: str) -> str:
-    """Lowercase, fold accents and collapse whitespace."""
+    """Lowercase, fold accents and collapse whitespace.
+
+    Titles and typed text both go through this, so "Pokémon" and "pokemon" become the same
+    key. NFKD splits an accented letter into letter + accent mark; we drop the marks.
+    """
     folded = unicodedata.normalize("NFKD", str(text))
     folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
     return _SPACES.sub(" ", folded.casefold()).strip()
@@ -37,12 +50,15 @@ def normalize(text: str) -> str:
 
 @dataclass(frozen=True)
 class Entry:
+    """One suggestion: the text shown, its kind ("game" or "tag") and a ranking weight
+    (bigger = shown earlier; log of review count for games, log of usage for tags)."""
     text: str
     kind: str          # "game" or "tag"
     weight: float
 
 
 class _Node:
+    """One trie node. __slots__ saves memory because there are very many nodes."""
     __slots__ = ("children", "entries", "top")
 
     def __init__(self) -> None:
@@ -53,6 +69,8 @@ class _Node:
 
 
 class AutocompleteTrie:
+    """Usage: add_entry(...) many times, finalise() once, then suggest(prefix) per keystroke."""
+
     def __init__(self, k: int = TOP_K) -> None:
         self.k = k
         self.root = _Node()
@@ -61,6 +79,9 @@ class AutocompleteTrie:
 
     # ---- building ------------------------------------------------------
     def add_entry(self, text: str, kind: str, weight: float, *, word_starts: bool = False) -> None:
+        """Store one suggestion. With word_starts=True the title is ALSO stored under each of
+        its later words, so typing "val" finds "Stardew Valley". Short filler words
+        (a, the, of ...) are skipped as starting points."""
         key = normalize(text)
         if not key:
             return
@@ -79,6 +100,9 @@ class AutocompleteTrie:
         self._finalised = False
 
     def _insert(self, key: str, entry_id: int) -> None:
+        """Walk/extend the tree for `key` and attach the entry where the key ends.
+        If the new key only partly matches an edge label, the edge is split in two at the
+        point where they differ (that is what keeps the trie compressed)."""
         node = self.root
         while True:
             if not key:
@@ -106,7 +130,12 @@ class AutocompleteTrie:
             node, key = middle, key[common:]
 
     def finalise(self) -> None:
-        """Compute the best suggestions below every node (call once after building)."""
+        """Compute the best suggestions below every node (call once after building).
+
+        Each node's top list = best k of (its own entries + its children's top lists).
+        Children must be done before parents (post-order); a manual stack is used instead
+        of recursion so a very deep tree cannot hit Python's recursion limit.
+        """
         # post-order walk without recursion
         stack: list[tuple[_Node, bool]] = [(self.root, False)]
         while stack:
@@ -132,11 +161,17 @@ class AutocompleteTrie:
         self._finalised = True
 
     def _rank(self, entry_id: int) -> tuple[float, str]:
+        """Sort key: higher weight first, ties broken alphabetically (so output is stable)."""
         entry = self.entries[entry_id]
         return (-entry.weight, entry.text)
 
     # ---- querying ------------------------------------------------------
     def suggest(self, prefix: str, limit: int | None = None) -> list[dict[str, str]]:
+        """Return up to 5 suggestions for what the user has typed so far.
+
+        Walks down the tree along the typed letters (if the path breaks, nothing starts with
+        that text, so return []), then reads the precomputed best list of the node reached.
+        """
         if not self._finalised:
             self.finalise()
         key = normalize(prefix)
@@ -168,6 +203,8 @@ class AutocompleteTrie:
 
 def build_trie(games: Iterable[dict[str, Any]], k: int = TOP_K) -> AutocompleteTrie:
     """Build the autocomplete trie from game records (as stored in the index)."""
+    # Titles are ranked by log(reviews) so popular games come first; tags/genres by how
+    # many games use them. log1p flattens huge differences (1M reviews vs 1k).
     trie = AutocompleteTrie(k)
     label_counts: dict[str, int] = {}
     label_text: dict[str, str] = {}
