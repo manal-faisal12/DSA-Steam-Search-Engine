@@ -1,3 +1,11 @@
+// api.js: the only file that talks to the backend (the FastAPI server).
+// - API_BASE_URL comes from VITE_API_BASE_URL at build time (the Render URL when deployed),
+//   or http://localhost:8000 when running locally.
+// - getJson() is shared by search, suggestions and "find similar". It passes an AbortSignal so
+//   the page can cancel an old request when a newer one starts, and it turns network failures
+//   into friendly messages instead of raw errors.
+// - addGames() posts new games; getJob() asks how the indexing job is going (the server answers
+//   at once and indexes in the background, so the page polls).
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 export const PAGE_SIZE = 10;

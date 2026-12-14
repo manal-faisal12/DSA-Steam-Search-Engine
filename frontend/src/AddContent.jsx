@@ -1,3 +1,8 @@
+// AddContent.jsx: the "Add games" page (handout: add content by manual form, JSON or text file,
+// searchable within 1 minute without blocking search).
+// A game from the form or an uploaded file (parsed by parseUpload.js) is posted to the API, which
+// answers immediately with a job id. This page then polls the job until it says "done"; the
+// game is searchable as soon as the server has swapped in its new index snapshot.
 import { useEffect, useRef, useState } from "react";
 import { addGames, getJob } from "./api";
 import { parseUpload } from "./parseUpload";

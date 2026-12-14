@@ -1,3 +1,10 @@
+// App.jsx: the whole page (handout: "professional UI").
+// Holds the page state: the typed query, the submitted query, filters, current page and the
+// search result. Parts: GameCard (one result), Pagination, Footer (dataset credit, CC BY 4.0),
+// SideTips, and the hero with the mascot. Search and Add-games are two views switched by tabs.
+// Flow of a search: the user presses Enter or picks a suggestion -> handleSubmit sets `submitted`
+// -> the effect below calls the API; if the query, filters or page change before the answer
+// arrives, the old request is aborted so a late answer can never overwrite a newer one.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PAGE_SIZE, fetchSimilar, searchGames } from "./api";
 import Filters, { EMPTY_FILTERS, toApiFilters } from "./Filters";
@@ -141,6 +148,8 @@ export default function App() {
   const [similar, setSimilar] = useState(null); // { game, status, results, words, message } while "more like this" is open
   const resultsRef = useRef(null);
 
+  // Runs a search whenever the submitted query, filters, page or "show internals" switch change.
+  // The returned cleanup aborts the previous request (stale answers are ignored).
   useEffect(() => {
     if (!submitted) return undefined;
     const controller = new AbortController();
@@ -157,6 +166,7 @@ export default function App() {
     return () => controller.abort();
   }, [submitted, filters, page, showInternals]);
 
+  // Called when the user submits (Enter, button or picking a suggestion): reset to page 1.
   const handleSubmit = useCallback((text) => {
     const trimmed = text.trim();
     if (!trimmed) {
@@ -175,6 +185,7 @@ export default function App() {
     event.currentTarget.style.setProperty("--my", (((event.clientY - box.top) / box.height) * 2 - 1).toFixed(3));
   }
 
+  // "Find similar games" button on a card: asks the API for games that read like this one.
   function openSimilar(game) {
     setSimilar({ game, status: "loading", results: [], words: [], message: "" });
     fetchSimilar(game.id)
@@ -193,6 +204,8 @@ export default function App() {
     resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  // The "show how the search works" switch; the choice is remembered in localStorage (inside
+  // try/catch because storage can be blocked in private windows).
   function toggleInternals(event) {
     const next = event.target.checked;
     setShowInternals(next);
@@ -208,6 +221,7 @@ export default function App() {
     setPage(1);
   }
 
+  // The mascot's mood follows the search state: searching, found something, or found nothing.
   const loading = search.status === "loading";
   let mood = "idle";
   if (loading) mood = "searching";

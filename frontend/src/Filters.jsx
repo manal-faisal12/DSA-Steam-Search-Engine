@@ -1,3 +1,6 @@
+// Filters.jsx: genre, price and release-year filters (handout: filters and pagination).
+// toApiFilters() converts the choices into the query parameters the API expects; the server
+// applies them using small in-memory facts, so filtering never reads the disk.
 export const GENRES = [
   "Action", "Adventure", "Casual", "Indie", "Massively Multiplayer", "Racing",
   "RPG", "Simulation", "Sports", "Strategy", "Free To Play", "Early Access",
