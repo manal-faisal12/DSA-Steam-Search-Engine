@@ -29,11 +29,14 @@ DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 
 
 def _allowed_origins() -> list[str]:
+    """Websites allowed to call this API (CORS). Set CORS_ORIGINS on the host to the Vercel URL."""
     raw = os.environ.get("CORS_ORIGINS", DEFAULT_ORIGINS)
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
 def create_app(index_dir: Path | None = None, warm_up: bool = False) -> FastAPI:
+    """Build the FastAPI app and register the endpoints. Tests call it with a small index;
+    the real server uses the module-level `app` below (warm_up=True)."""
     app = FastAPI(title="Steam Games Search API", version="0.2.0")
     app.add_middleware(
         CORSMiddleware,
@@ -49,6 +52,7 @@ def create_app(index_dir: Path | None = None, warm_up: bool = False) -> FastAPI:
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
+        """Cheap liveness check used by the host; also says whether the index has loaded."""
         return HealthResponse(status="ok", index_loaded=service.loaded)
 
     @app.get("/search", response_model=SearchResponse)
@@ -102,6 +106,7 @@ def create_app(index_dir: Path | None = None, warm_up: bool = False) -> FastAPI:
 
     @app.get("/games/{game_id}/similar", response_model=SimilarResponse)
     def similar(game_id: str, limit: int = Query(default=10, ge=1, le=20)) -> SimilarResponse:
+        """"Find similar games": games whose text and genres resemble the given game (404 if unknown id)."""
         try:
             found = service.similar_to(game_id, limit)
         except IndexUnavailableError as error:
@@ -114,6 +119,8 @@ def create_app(index_dir: Path | None = None, warm_up: bool = False) -> FastAPI:
 
     @app.post("/games", response_model=JobStatus, status_code=202)
     def add_games(request: AddGamesRequest) -> JobStatus:
+        """Accept new games (from JSON, a text file or the form), queue them and return a job
+        id at once (HTTP 202). The page polls /games/jobs/{id}; searching is never blocked."""
         games = []
         for item in request.games:
             game = item.model_dump()
@@ -129,6 +136,7 @@ def create_app(index_dir: Path | None = None, warm_up: bool = False) -> FastAPI:
 
     @app.get("/games/jobs/{job_id}", response_model=JobStatus)
     def job_status(job_id: str) -> JobStatus:
+        """How an add-games job is going: queued, running, done or error."""
         job = service.job(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Unknown job id.")

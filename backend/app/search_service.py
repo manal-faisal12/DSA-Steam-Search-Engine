@@ -3,6 +3,26 @@
 The service owns no ranking logic.  It tokenizes the query exactly like the
 indexer does, asks the BM25 ranker for matches, applies optional metadata
 filters and slices out one page of results.
+
+MAP OF THIS FILE (read top to bottom; each part is marked with a "----" divider comment):
+  1. SearchFilters / DocMeta ........ genre, price and year filters using small in-RAM facts.
+  2. _Snapshot ...................... everything a search needs, published as ONE object.
+  3. _extend_snapshot / _load_snapshot  building a snapshot at start-up and after each add.
+  4. _settle_memory ................. gc.freeze(): stops garbage-collector pauses on big data.
+  5. IndexSearchService ............. the class the API calls:
+       - snapshot / reload ........... lazy load, and swap in a new snapshot atomically
+       - GloVe loader, warm_up ....... word vectors load in the background; common queries
+                                       are run once at start so the first real search is fast
+       - submit_games / _run_job ..... adding games on ONE writer thread, never blocking search
+       - suggest ..................... autocomplete (big trie + small trie of added games)
+       - search ...................... tokenize -> BM25 (AND) -> metadata re-rank
+                                       -> similar-word fill (only below 20 exact) -> one page
+       - similar_to .................. "find similar games"
+  6. _to_result / _explain_summary .. turn raw ids and scores into the JSON the page shows.
+
+KEY IDEA: searches never wait for writers. A search grabs ONE snapshot reference and works
+only on it. An add updates files on disk, builds a NEW snapshot, then swaps it in with a
+single assignment, so a search sees either the old or the new version, never half of one.
 """
 
 from __future__ import annotations
@@ -39,6 +59,8 @@ class IndexUnavailableError(RuntimeError):
 
 @dataclass(frozen=True)
 class SearchFilters:
+    """The optional filters from the page: genre, price range and release-year range.
+    Each is None when unused. They are checked against DocMeta, so no disk reads happen."""
     genre: str | None = None
     min_price: float | None = None
     max_price: float | None = None
@@ -47,11 +69,13 @@ class SearchFilters:
 
     @property
     def active(self) -> bool:
+        """True when at least one filter is set (lets a plain search skip filtering)."""
         return any(value is not None for value in (
             self.genre, self.min_price, self.max_price, self.year_from, self.year_to,
         ))
 
     def matches(self, meta: "DocMeta") -> bool:
+        """True when a game passes every filter that is set."""
         if self.genre is not None and self.genre.casefold() not in meta.genres:
             return False
         if self.min_price is not None and meta.price < self.min_price:
@@ -134,7 +158,11 @@ def _extend_snapshot(old: _Snapshot, index_dir: Path) -> _Snapshot:
     )
 
 
+# ---- Section: snapshots (building the in-memory view of the index) ----
 def _load_snapshot(index_dir: Path) -> _Snapshot:
+    """Build a snapshot from scratch: read every game once (by byte offset) to fill the
+    filter facts, ranking signals, id lookup and the autocomplete trie. Slow (about 10 s
+    for 80,000 games) but done once at start-up; adds use the cheaper _extend_snapshot."""
     index = GameSearchIndex(index_dir)
     meta: list[DocMeta | None] = [None] * len(index.doc_offsets)
     signals: list[Signals | None] = [None] * len(index.doc_offsets)
@@ -405,9 +433,12 @@ class IndexSearchService:
         return job_id
 
     def job(self, job_id: str) -> dict[str, Any] | None:
+        """Status of an add-games job (queued / running / done / error), or None if unknown."""
         return self._jobs.get(job_id)
 
     def _run_job(self, job_id: str, games: list[dict[str, Any]]) -> None:
+        """Runs on the single writer thread: add each game to the files, then reload once so
+        all of them become searchable together."""
         job = self._jobs[job_id]
         job["status"] = "running"
         try:
@@ -625,6 +656,8 @@ def _filter_for(snapshot: _Snapshot, filters: SearchFilters | None):
 
 
 def _explain_summary(index, terms, was_cached, matches, filters) -> dict[str, Any]:
+    """Numbers for the "under the hood" panel: per word df/barrel/cache use, how many
+    postings were scanned, which barrels were read from disk and how many matches there were."""
     infos = [describe_term(index, term, was_cached.get(term, False)) for term in dict.fromkeys(terms)]
     return {
         "terms": infos,
