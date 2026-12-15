@@ -41,6 +41,8 @@ class Signals(NamedTuple):
 
 
 def signals_from_game(game: dict[str, Any]) -> Signals:
+    """Pull the ranking facts out of one game record: words of its title, words of its
+    tags/genres, log of its review count, and its release year."""
     title_terms = frozenset(tokenize(str(game.get("title") or "")))
     labels: list[str] = []
     for key in ("tags", "genres"):
@@ -54,6 +56,7 @@ def signals_from_game(game: dict[str, Any]) -> Signals:
 
 
 def _count(value: Any) -> int:
+    """Turn a review count into a non-negative int (missing or bad values count as 0)."""
     try:
         return max(int(value), 0)
     except (TypeError, ValueError):
@@ -83,6 +86,7 @@ def bonus_parts(signals: Signals, words: list[str], max_popularity: float) -> di
 
 
 def multiplier(parts: dict[str, float]) -> float:
+    """1 + the weighted sum of the signals: 1.0 means no bonus, at most about 1.9."""
     return 1.0 + sum(WEIGHTS[name] * value for name, value in parts.items())
 
 

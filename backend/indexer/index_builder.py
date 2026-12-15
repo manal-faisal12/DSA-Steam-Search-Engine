@@ -8,6 +8,12 @@ Creates:
 4. Barrels: JSONL files containing term postings
 5. Offset tables: term ID -> byte position in barrel
 6. Document storage, document byte offsets and statistics
+
+In plain words: this is the offline build step that serves the handout requirements for
+the lexicon, the forward index, the inverted index and the barrels.  It reads the games
+file once, writes everything under data/index/, and the search side (index_reader.py)
+then uses only the offset tables to jump straight to the data it needs.  New games added
+later go through dynamic_indexer.py, which follows the same file layout.
 """
 import os
 import argparse
@@ -22,11 +28,17 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA = ROOT / "data" / "test" / "games_test.jsonl"
 INDEX_DIR = ROOT / "data" / "index"
 
+# Each barrel holds the postings of 1000 consecutive term ids.  Small enough that one
+# barrel's offset table loads quickly, big enough that we do not make thousands of files.
 TERMS_PER_BARREL = 1000
 
 
 def read_jsonl(path):
-    """Read a JSONL file one record at a time."""
+    """Yield one parsed JSON object per non-empty line of a JSONL file.
+
+    Input: file path.  Output: a generator of dicts, so the whole file never sits in
+    memory.  Raises ValueError with the line number if a line is not valid JSON.
+    """
     with open(path, "r", encoding="utf-8") as file:
         for line_number, line in enumerate(file, start=1):
             if line.strip():
@@ -39,7 +51,12 @@ def read_jsonl(path):
 
 
 def get_searchable_text(game):
-    """Combine the text fields that should be searchable."""
+    """Join all searchable text of a game into one string.
+
+    Input: a game dict.  Output: title, descriptions, and the list fields (genres, tags,
+    categories, developers, publishers) joined by spaces.  Empty values are skipped.
+    Also used by dynamic_indexer.py, so added games are indexed the same way.
+    """
     fields = [
         game.get("title", ""),
         game.get("description", ""),
@@ -66,6 +83,12 @@ def write_barrel(barrel_dir, barrel_number, term_postings):
     Each line contains one term ID and its postings.
     Offsets are measured in bytes, not characters.
     Files are written to .tmp first and then swapped in atomically.
+
+    Input: barrel folder, barrel number, and {term_id: [[doc_id, frequency], ...]}.
+    Output: barrel_N.jsonl (one term per line) and offsets_N.json (term id -> byte
+    position of that term's line).  Why offsets: a reader can seek() straight to one
+    term's line in O(1) instead of scanning the barrel.  Why bytes: seek() counts
+    bytes, and non-English text takes more than one byte per character.
     """
 
     barrel_dir = Path(barrel_dir)
@@ -79,8 +102,10 @@ def write_barrel(barrel_dir, barrel_number, term_postings):
 
     offsets = {}
 
+    # "wb" = write bytes, so tell() below is an exact byte position.
     with open(barrel_tmp, "wb") as file:
         for term_id in sorted(term_postings, key=int):
+            # Remember where this term's line starts before writing it.
             offsets[str(term_id)] = file.tell()
 
             record = {
@@ -101,12 +126,19 @@ def write_barrel(barrel_dir, barrel_number, term_postings):
     with open(offset_tmp, "w", encoding="utf-8") as file:
         json.dump(offsets, file, indent=4)
 
+    # Swap the finished files in; each swap is atomic (never a half-written file).
     os.replace(barrel_tmp, barrel_path)
     os.replace(offset_tmp, offset_path)
 
 
 def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
-    """Build all index files from a JSONL dataset."""
+    """Build all index files from a JSONL dataset (a full rebuild from scratch).
+
+    Input: path to the games JSONL and the folder to write the index into.
+    Output: files in index_dir: documents.jsonl, doc_offsets.json, forward_index.jsonl,
+    lexicon.json, doc_lengths.json, barrels/, and stats.json (written last).
+    Single pass over the games; only the lexicon and inverted index are kept in RAM.
+    """
 
     data_path = Path(data_path)
     index_dir = Path(index_dir)
@@ -124,8 +156,8 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
         for old_file in barrel_dir.glob(pattern):
             old_file.unlink()
 
-    lexicon = {}
-    inverted = defaultdict(list)
+    lexicon = {}                    # word -> term id
+    inverted = defaultdict(list)    # word -> [[doc_id, frequency], ...]
     document_lengths = []
     doc_offsets = []  # byte position of each document line in documents.jsonl
 
@@ -144,6 +176,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
             searchable_text = get_searchable_text(game)
             words = tokenize(searchable_text, remove_stopwords=REMOVE_STOPWORDS)
 
+            # word -> positions where it appears in this game (position = word index).
             term_data = defaultdict(list)
 
             for position, word in enumerate(words):
@@ -153,6 +186,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
 
                 term_data[word].append(position)
 
+            # Forward index entry: for this document, which terms it has, how often, where.
             forward_terms = []
 
             for word, positions in term_data.items():
@@ -165,12 +199,14 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
                     "positions": positions,
                 })
 
+                # Inverted index: add this document to the word's posting list.
                 inverted[word].append([doc_id, frequency])
 
             forward_file.write(
                 json.dumps({"doc_id": doc_id, "terms": forward_terms}) + "\n"
             )
 
+            # Remember the byte position of this document so it can be fetched alone later.
             doc_offsets.append(docs_file.tell())
             docs_file.write(
                 (
@@ -181,6 +217,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
                 ).encode("utf-8")
             )
 
+            # Length (in indexed words) is needed later by BM25 length normalisation.
             document_lengths.append(len(words))
 
             if (doc_id + 1) % 100 == 0:
@@ -197,6 +234,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
         json.dump(lexicon, file, ensure_ascii=False)
 
     # Group inverted-index terms into barrels.
+    # Term ids 1..1000 -> barrel 0, 1001..2000 -> barrel 1, ...
     barrels = defaultdict(dict)
 
     for word, postings in inverted.items():
@@ -238,6 +276,7 @@ def build_index(data_path=DEFAULT_DATA, index_dir=INDEX_DIR):
 
 
 def main():
+    """Command-line entry point: read --data and --index-dir, then build the index."""
     parser = argparse.ArgumentParser(
         description="Build the Steam game search indexes."
     )

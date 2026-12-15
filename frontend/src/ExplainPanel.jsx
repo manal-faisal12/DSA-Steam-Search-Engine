@@ -1,3 +1,7 @@
+// ExplainPanel.jsx: the "under the hood" panel. Shows what the engine did for the last search:
+// the timeline of phases, each word's document frequency and barrel, how many postings were
+// scanned, and a note on ranking (BM25, metadata bonuses, similar words). Data comes from the
+// `explain` object the API returns when explain=true.
 const PHASES = [
   { key: "tokenize_ms", label: "Split query into words", className: "phase-a" },
   { key: "rank_ms", label: "Read postings and rank (BM25)", className: "phase-b" },
