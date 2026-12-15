@@ -42,10 +42,18 @@ def edit_distance(a: str, b: str, limit: int) -> int:
 
 
 def _bigrams(word: str) -> set[str]:
+    """Overlapping letter pairs of a word: "game" -> {"ga", "am", "me"}."""
     return {word[i:i + 2] for i in range(len(word) - 1)}
 
 
 class SpellChecker:
+    """"Did you mean": suggests a known word close to a mistyped one.
+
+    A bigram index (letter pair -> words containing it) quickly picks a few candidates that
+    share pairs with the typo; only those are measured with edit distance, so we never
+    compare against all ~190,000 words.
+    """
+
     def __init__(self, words: Iterable[str]) -> None:
         self.words = list(words)
         self.known = set(self.words)

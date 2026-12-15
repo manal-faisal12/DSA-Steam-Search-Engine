@@ -49,6 +49,8 @@ def games_like(
     top_k: int,
     bonus: Callable[[int], float] | None = None,
 ) -> list[tuple[int, float]]:
+    """Rank other games by how many of the given weighted words they share (BM25 scoring),
+    skipping the game itself; `bonus` can multiply a game's score (we use shared genres)."""
     scores: dict[int, float] = {}
     for word, weight in words:
         postings = ranker.get_postings(word)

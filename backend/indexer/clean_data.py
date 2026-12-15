@@ -1,3 +1,11 @@
+"""Step 1 of the pipeline: turn the raw Hugging Face dataset into our cleaned games file.
+
+WHAT IT DOES: loads the raw parquet file, keeps only games that support English and have a real
+description (at least 30 words), strips HTML tags from the text, removes duplicate titles, keeps
+at most 80,000 games and writes one game per line (JSONL) to data/processed/games.jsonl. It also
+writes a small 1,000-game test file to data/test/games_test.jsonl. Run it as a script; it
+prints how many games remain after each step. The index builder reads its output.
+"""
 import glob, html, json, random, re
 import pyarrow.parquet as pq
 

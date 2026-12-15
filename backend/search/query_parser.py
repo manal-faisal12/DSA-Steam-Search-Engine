@@ -18,16 +18,20 @@ from backend.tokenizer.tokenizer import tokenize
 
 @dataclass
 class ParsedQuery:
+    """A query split into parts: words that must all appear, OR-groups where one word of the
+    group must appear, and excluded words (-word) that must not appear."""
     required: list[str] = field(default_factory=list)       # every one must appear
     groups: list[list[str]] = field(default_factory=list)   # at least one word of each must appear
     excluded: list[str] = field(default_factory=list)       # none may appear
 
     @property
     def has_operators(self) -> bool:
+        """True when -word or OR was used; plain queries keep using the original fast path."""
         return bool(self.groups or self.excluded)
 
     @property
     def positive_words(self) -> list[str]:
+        """Every word that may add to the score (required words plus all OR-group words)."""
         words = list(self.required)
         for group in self.groups:
             words.extend(group)
@@ -35,6 +39,9 @@ class ParsedQuery:
 
 
 def parse_query(query: str, remove_stopwords: bool = False) -> ParsedQuery:
+    """Read the operators: "-word" excludes a word; capital "OR" joins the words on both
+    sides into a group; everything else is a required word. A lowercase "or" is an ordinary
+    word, and "half-life" is not an exclusion because the "-" is inside the word."""
     items: list[list[str]] = []        # words of each positive item, in order
     is_group: list[bool] = []
     excluded: list[str] = []

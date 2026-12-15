@@ -16,6 +16,13 @@ SUBSET_PATH = ROOT / "data" / "deploy" / "glove_subset.txt"
 
 
 class GloVeExpander:
+    """GloVe word vectors, used for semantic ("similar word") search.
+
+    Each word is 100 numbers; words used in similar contexts get similar numbers. We keep only
+    words that exist in our lexicon (saves memory) and scale every vector to length 1, so the
+    dot product of two vectors IS their cosine similarity (written by us, no library for it).
+    """
+
     def __init__(self, lexicon, glove_path=GLOVE_PATH):
         words, vectors = [], []
         with open(glove_path, encoding="utf-8") as file:

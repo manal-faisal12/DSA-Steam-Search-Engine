@@ -1,3 +1,5 @@
+// ScoreDetails.jsx: the per-game score breakdown (BM25 per word, then each metadata bonus),
+// so it is visible exactly why one game ranks above another.
 export default function ScoreDetails({ breakdown }) {
   if (!breakdown) return null;
   return (

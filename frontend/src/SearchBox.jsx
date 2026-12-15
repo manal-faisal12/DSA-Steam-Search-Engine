@@ -1,3 +1,9 @@
+// SearchBox.jsx: the search input with autocomplete (handout: 3-5 suggestions, under 100 ms).
+// It follows the ARIA "combobox" pattern (role, aria-expanded, aria-activedescendant) so
+// keyboard and screen-reader users can use it: Arrow keys move through suggestions, Enter picks,
+// Escape closes. Typing is debounced (see useDebouncedValue) and each new request aborts the
+// previous one, so slow answers never replace newer ones. Suggestions come from the trie
+// on the server (backend/search/trie.py).
 import { useEffect, useId, useRef, useState } from "react";
 import { fetchSuggestions } from "./api";
 import { useDebouncedValue } from "./useDebouncedValue";

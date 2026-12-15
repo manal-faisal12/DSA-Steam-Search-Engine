@@ -1,3 +1,6 @@
+"""Small helper for exploring the raw dataset: lists the parquet files, counts rows and prints the
+field names with a sample value from the first game. Used at the start to confirm the fields.
+"""
 import glob
 import pyarrow.parquet as pq
 
